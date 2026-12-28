@@ -36,7 +36,7 @@ A clean, modern **KOReader** plugin to quickly gauge and pick your next book by 
 * **Works With Any KOReader UI:**
   * **Native KOReader:** Opens from **Top Menu → Tools → Book Mood Browser**, or bind **Book Mood Browser** (`bookgauge_open`) in **Gesture Manager**.
   * **SimpleUI (optional plugin):** Automatically registers via SimpleUI's `QA.register(...)` API so you can pin **Moods** to your Bottom Bar or Quick Actions with 1 tap (no file patching).
-  * **Bookshelf (optional plugin):** Coexists cleanly alongside Bookshelf and shares KOReader Collections (`ReadCollection`).
+  * **Bookshelf (optional plugin):** Bookshelf doesn't have a separate "Library" button (its wooden shelf *is* the home screen). Open BookGauge from Bookshelf's bottom-left **`☰` Start Menu → Tools → Book Mood Browser**, or pin **Book Mood Browser** (`bookgauge_open`) in **Bookshelf Settings → Start menu** / **KOReader Gesture Manager**. Collections stay shared via KOReader `ReadCollection`.
 
 ---
 
@@ -46,7 +46,7 @@ A clean, modern **KOReader** plugin to quickly gauge and pick your next book by 
 | :--- | :--- | :--- | :--- |
 | **Tier 1: Zero-Setup** | None (works out of the box) | `Genres · Length · Authors · Reading` | Cover, Title/Author, Reading Time / Length bucket, Genre/Sub-Genre, topics & blurb |
 | **Tier 2: Hardcover** | Free Hardcover.app token + **Sync Metadata over Wi-Fi** | `Genres · Pace · Moods · Authors · Reading` | Adds community-voted **Pace** and **Mood tags** |
-| **Tier 3: Full AI** | BYO Gemini / OpenAI key + **Sync Metadata over Wi-Fi** | `Genres · Effort · Pace · Authors · Reading` | Adds **`Effort to Read: 1/5–5/5 (<reason>)`**, **3 Themes**, and a **plain-English, spoiler-free Mood** |
+| **Tier 3: Full AI** | BYO Gemini / OpenAI / Claude key + **Sync Metadata over Wi-Fi** | `Genres · Effort · Pace · Authors · Reading` | Adds **`Effort to Read: 1/5–5/5 (<reason>)`**, **3 Themes**, and a **plain-English, spoiler-free Mood** |
 
 > **Tip:** Tier 1 works immediately using EPUB metadata cached by KOReader's built-in **Cover Browser** plugin (and optional Open Library Wi-Fi lookup). To populate Tier 2 or Tier 3 metadata for existing books, enter your token in **Configure Tokens (Tier 2 & 3)** and run **Sync Metadata over Wi-Fi**.
 
@@ -74,35 +74,38 @@ A clean, modern **KOReader** plugin to quickly gauge and pick your next book by 
 
 ## Grouping Your Library (`Genre Source`)
 
-Depending on how your files are organized, choose the best grouping under **Tools → Book Mood Browser → Genre Source**:
-* **Folders** *(default)*: Best if your folders are organized by genre (`Sci-Fi/Space Opera/Book.epub`).
-* **Book Tags**: Best if you keep all books in one flat folder or use Calibre's `Author/Book` folders — groups by EPUB/Calibre subject tags instead.
-* **Collections**: Shows your KOReader / SimpleUI / Bookshelf collections as the first tab (**Collections**). Falls back to **Genres** automatically if all collections are empty.
+You **do not** need to manually organize folders to use BookGauge. Choose how your first tab is grouped under **Tools → Book Mood Browser → Genre Source**:
+* **Folders** *(default)*: Uses your existing `Genre/` (and optional `Genre/Sub-Genre/`) folders if you already sort files that way. If your books are in one flat folder with no subfolders, BookGauge **automatically falls back to Book Tags** so you still get genre tiles instead of a single flat list.
+* **Book Tags** *(automatic — zero folder setup)*: Automatically groups books using genres fetched by **Sync Metadata over Wi-Fi** (Open Library, Hardcover, or AI) and your EPUBs' built-in subject/Calibre tags. Recommended if you use Calibre's default `Author/Book.epub` folders.
+* **Collections**: Uses your existing KOReader / SimpleUI / Bookshelf collections as the first tab (**Collections**). Falls back to **Genres** automatically if all collections are empty.
 
 ---
 
 ## Setting Up Tier 2 & Tier 3 (Tokens & Wi-Fi Sync)
 
-### Tier 2: Hardcover Community (Free)
-1. Create or sign in to a free account at [**Hardcover.app**](https://hardcover.app/).
-2. Open [**Hardcover API Settings**](https://hardcover.app/account/api) and copy your personal API token.
-3. In KOReader, open **Top Menu → Tools → Book Mood Browser → Configure Tokens (Tier 2 & 3) → Set Hardcover Token (Tier 2)** and paste your token.
-4. Tap **Detected Credentials Status** to verify, then run **Sync Metadata over Wi-Fi** to fetch community-voted **Pace** and **Mood** tags.
-
-### Tier 3: Full AI Experience (BYO API Key)
-1. Get an API key from your preferred provider:
-   * **Google Gemini (free tier available):** [**Google AI Studio — Get API Key**](https://aistudio.google.com/app/apikey)
-   * **OpenAI:** [**OpenAI Platform — API Keys**](https://platform.openai.com/api-keys)
-   * **Ollama (local / self-hosted, free):** [**Ollama**](https://ollama.com/) *(configure `ai_provider = "ollama"` and `base_url` in `koreader/settings/api_keys.lua`)*
-2. In KOReader, open **Top Menu → Tools → Book Mood Browser → Configure Tokens (Tier 2 & 3) → Set AI Provider & Key (Tier 3)** and enter your provider (`gemini` or `openai`) and key.
-3. Tap **Detected Credentials Status** to confirm `Active Tier: T3: Full AI`, then run **Sync Metadata over Wi-Fi** *(caches `Effort to Read`, `Themes`, and spoiler-free `Mood` in `koreader/settings/bookgauge_cache.lua` without modifying EPUB files)*.
-
-### Universal Token Auto-Discovery (No Re-Entry Needed)
-If you already use other KOReader plugins, `bookgauge.koplugin` automatically discovers credentials in this order:
+### Already Using Hardcover or AI Assistant Plugins? (Zero Re-Entry)
+You **do not** need to re-enter API keys if you already use other KOReader plugins. `bookgauge.koplugin` automatically discovers existing tokens in this order:
 1. **Plugin settings:** `koreader/settings/bookgauge.lua`
 2. **Shared keys file:** `koreader/settings/api_keys.lua` (see [`api_keys.example.lua`](api_keys.example.lua))
 3. **Existing Hardcover plugins:** `plugins/hardcoverapp.koplugin/hardcover_config.lua` or `settings/hardcoversync.lua`
 4. **Existing AI Assistant plugin:** `plugins/assistant.koplugin/configuration.lua` or `settings/assistant.lua`
+
+Tap **Tools → Book Mood Browser → Configure Tokens (Tier 2 & 3) → Detected Credentials Status** to verify your keys were auto-detected, then run **Sync Metadata over Wi-Fi**.
+
+### Manual Setup: Tier 2 (Hardcover Community — Free)
+1. Create or sign in to a free account at [**Hardcover.app**](https://hardcover.app/).
+2. Open [**Hardcover API Settings**](https://hardcover.app/account/api) and copy your personal API token.
+3. In KOReader, open **Top Menu → Tools → Book Mood Browser → Configure Tokens (Tier 2 & 3) → Set Hardcover Token (Tier 2)** and paste your token.
+4. Run **Sync Metadata over Wi-Fi** to fetch community-voted **Pace** and **Mood** tags.
+
+### Manual Setup: Tier 3 (Full AI Experience — BYO API Key)
+1. Get an API key from your preferred provider:
+   * **Google Gemini (free tier available):** [**Google AI Studio — Get API Key**](https://aistudio.google.com/app/apikey)
+   * **OpenAI:** [**OpenAI Platform — API Keys**](https://platform.openai.com/api-keys)
+   * **Anthropic Claude:** [**Anthropic Console — API Keys**](https://console.anthropic.com/settings/keys)
+   * **Ollama (local / self-hosted, free):** [**Ollama**](https://ollama.com/) *(set `ai_provider = "ollama"` and `base_url` in `koreader/settings/api_keys.lua`)*
+2. In KOReader, open **Top Menu → Tools → Book Mood Browser → Configure Tokens (Tier 2 & 3) → Set AI Provider & Key (Tier 3)** and enter your provider (`gemini`, `openai`, or `claude`) and key.
+3. Tap **Detected Credentials Status** to confirm `Active Tier: T3: Full AI`, then run **Sync Metadata over Wi-Fi** *(caches `Genre`, `Effort to Read`, `Themes`, and spoiler-free `Mood` in `koreader/settings/bookgauge_cache.lua` without modifying EPUB files)*.
 
 ---
 

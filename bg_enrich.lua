@@ -160,6 +160,7 @@ function M.fetchAI(title, author, ai_cfg)
     end
     local prompt = string.format(
         'For the book "%s" by %s, return ONLY valid JSON with keys: '
+        .. '"genre" (1 broad genre like "Sci-Fi", "Fantasy", "Mystery & Thriller", "Non-Fiction", "History", "Classics & Literary"), '
         .. '"pace" (one of "Fast Pace", "Medium-Fast Pace", "Steady Pace", "Slow-Burn"), '
         .. '"effort" (format "X/5 (Short Reason)", 1=easiest 5=hardest, e.g. "2/5 (Easy Page-Turner)" or "4/5 (Long & Heavy)"), '
         .. '"themes" (array of 3 concise vibe tags), '
@@ -186,6 +187,31 @@ function M.fetchAI(title, author, ai_cfg)
                 and parsed.candidates[1].content and parsed.candidates[1].content.parts
                 and parsed.candidates[1].content.parts[1] then
             resp_text = parsed.candidates[1].content.parts[1].text
+        end
+    elseif prov == "anthropic" or prov == "claude" then
+        -- Anthropic Claude Messages API
+        local url = ai_cfg.base_url or "https://api.anthropic.com/v1/messages"
+        local model = ai_cfg.model or "claude-3-5-haiku-latest"
+        local payload = json.encode({
+            model = model,
+            max_tokens = 300,
+            messages = { { role = "user", content = prompt } },
+        })
+        local body
+        body, err = httpRequest(
+            url,
+            "POST",
+            {
+                ["Content-Type"] = "application/json",
+                ["x-api-key"] = ai_cfg.api_key,
+                ["anthropic-version"] = "2023-06-01",
+            },
+            payload
+        )
+        if not body then return nil, err end
+        local ok, parsed = pcall(json.decode, body)
+        if ok and parsed and parsed.content and parsed.content[1] and parsed.content[1].text then
+            resp_text = parsed.content[1].text
         end
     else
         -- OpenAI-compatible endpoint (OpenAI, OpenRouter, Ollama)
@@ -220,6 +246,7 @@ function M.fetchAI(title, author, ai_cfg)
 
     return {
         tier = "tier3",
+        genres = (type(meta.genre) == "string" and meta.genre ~= "") and { meta.genre } or {},
         pacing = meta.pace,
         effort = meta.effort,
         themes = type(meta.themes) == "table" and meta.themes or {},

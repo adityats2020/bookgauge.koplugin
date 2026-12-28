@@ -1037,7 +1037,7 @@ function BookGauge:promptAIConfig()
         fields = {
             {
                 text = s:readSetting("ai_provider") or "gemini",
-                hint = _("Provider: gemini, openai, or ollama"),
+                hint = _("Provider: gemini, openai, claude, or ollama"),
             },
             {
                 text = s:readSetting("ai_api_key") or "",

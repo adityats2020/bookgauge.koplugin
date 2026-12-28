@@ -389,6 +389,11 @@ function M.scanTopGenres(root)
     end
     table.sort(genres, function(a, b) return a.label:lower() < b.label:lower() end)
     if #genres == 0 then
+        -- Flat library (no genre subfolders): auto-group by EPUB/synced tags if available
+        local tag_genres = M.scanTagGenres(root)
+        if #tag_genres > 1 or (#tag_genres == 1 and tag_genres[1].label ~= "Uncategorized") then
+            return tag_genres
+        end
         local loose = M.getLibraryBooks(root)
         if #loose > 0 then
             table.insert(genres, { label = "All Books", books = loose, subgenres = {} })
@@ -401,9 +406,13 @@ function M.scanTagGenres(root)
     local all_books = M.getLibraryBooks(root)
     local buckets = {}
     for _, b in ipairs(all_books) do
-        local m = M.parseBookMeta(b.path, false)
-        local themes = m.themes or {}
-        local tag = themes[4] or themes[1] or "Uncategorized"
+        local cached = Store.getCachedBook(b.path)
+        local tag = cached and type(cached.genres) == "table" and cached.genres[1] or nil
+        if not tag or tag == "" then
+            local m = M.parseBookMeta(b.path, false)
+            local themes = m.themes or {}
+            tag = themes[4] or themes[1] or "Uncategorized"
+        end
         -- Normalize BISAC paths like "FICTION / Fantasy / Epic" -> "Fantasy"
         if tag:find("/") then
             local parts = {}

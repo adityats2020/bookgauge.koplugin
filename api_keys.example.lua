@@ -4,7 +4,7 @@ return {
     -- Optional (Tier 2): Hardcover.app personal API token (from hardcover.app/account/api)
     hardcover_token = "",
 
-    -- Optional (Tier 3): BYO AI provider ("gemini", "openai", or OpenAI-compatible "ollama")
+    -- Optional (Tier 3): BYO AI provider ("gemini", "openai", "claude", or OpenAI-compatible "ollama")
     ai_provider = "gemini",
     ai_api_key = "",
     -- Optional overrides:
