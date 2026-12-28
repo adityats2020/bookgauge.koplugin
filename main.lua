@@ -1072,35 +1072,124 @@ function BookGauge:promptAIConfig()
 end
 
 function BookGauge:syncMetadataOverWifi()
-    local root = Store.getBooksRoot()
-    local books = Meta.getLibraryBooks(root, true)
-    local updated, skipped, failed = 0, 0, 0
-    local last_err = nil
-
-    for _, b in ipairs(books) do
-        local existing = Store.getCachedEnrichment(b.path)
-        if existing and existing.tier == "tier3" then
-            skipped = skipped + 1
-        else
-            local m = Meta.parseBookMeta(b.path, false)
-            local title = m.title or b.name:gsub("%.[^%.]+$", "")
-            local res, err = Enrich.enrichBook(b.path, title, m.authors)
-            if res then
-                updated = updated + 1
-            else
-                failed = failed + 1
-                last_err = err
-            end
-        end
+    if self._sync_running then
+        UIManager:show(InfoMessage:new{ text = _("Metadata sync is already running."), timeout = 3 })
+        return
     end
 
-    Meta.invalidateCache()
-    local msg = string.format(
-        _("Metadata sync complete.\n\nUpdated: %d\nAlready cached: %d\nFailed: %d%s"),
-        updated, skipped, failed,
-        last_err and ("\n\nLast error: " .. tostring(last_err)) or ""
-    )
-    UIManager:show(InfoMessage:new{ text = msg })
+    local function startSync()
+        local root = Store.getBooksRoot()
+        local books = Meta.getLibraryBooks(root, true)
+        local pending = {}
+        local skipped = 0
+        for idx, b in ipairs(books) do
+            local existing = Store.getCachedEnrichment(b.path)
+            if existing and existing.tier == "tier3" then
+                skipped = skipped + 1
+            else
+                table.insert(pending, b)
+            end
+        end
+
+        if #pending == 0 then
+            UIManager:show(InfoMessage:new{
+                text = string.format(_("All %d books are already synced."), skipped),
+                timeout = 3,
+            })
+            return
+        end
+
+        local ok_trap, Trapper = pcall(require, "ui/trapper")
+        if not ok_trap or not Trapper then
+            UIManager:show(InfoMessage:new{ text = _("Background sync helper (ui/trapper) unavailable.") })
+            return
+        end
+
+        self._sync_running = true
+        local MAX_FAILED_RUN = 3
+        local PACE_DELAY = 0.35
+
+        local function breathe(sec)
+            local co = coroutine.running()
+            if co then
+                UIManager:scheduleIn(sec or 0, function() coroutine.resume(co) end)
+                coroutine.yield()
+            end
+        end
+
+        Trapper:wrap(function()
+            local updated, failed, failed_run = 0, 0, 0
+            local cancelled, stopped_early = false, false
+            local last_err = nil
+            local total = #pending
+
+            pcall(UIManager.preventStandby, UIManager)
+            local ok_run, err_run = xpcall(function()
+                for i, b in ipairs(pending) do
+                    local m = Meta.parseBookMeta(b.path, false)
+                    local title = m.title or b.name:gsub("%.[^%.]+$", "")
+                    local go_on = Trapper:info(string.format(
+                        _("Syncing %d / %d\n%s\n\n(Tap anywhere to stop — progress is saved)"),
+                        i, total, title
+                    ))
+                    if not go_on then
+                        cancelled = true
+                        break
+                    end
+
+                    local res, err = Enrich.enrichBook(b.path, title, m.authors)
+                    if res then
+                        updated = updated + 1
+                        failed_run = 0
+                    else
+                        failed = failed + 1
+                        failed_run = failed_run + 1
+                        last_err = err
+                        if failed_run >= MAX_FAILED_RUN then
+                            stopped_early = true
+                            break
+                        end
+                    end
+
+                    if i < total then
+                        breathe(PACE_DELAY)
+                    end
+                end
+            end, debug.traceback)
+
+            pcall(Trapper.reset, Trapper)
+            pcall(UIManager.allowStandby, UIManager)
+            self._sync_running = false
+            Meta.invalidateCache()
+
+            if not ok_run then
+                require("logger").err("BookGauge sync error:", err_run)
+                UIManager:show(InfoMessage:new{ text = "Sync error:\n" .. tostring(err_run) })
+                return
+            end
+
+            local status_line = _("Metadata sync complete.")
+            if cancelled then
+                status_line = _("Metadata sync paused (progress saved — run again to resume).")
+            elseif stopped_early then
+                status_line = string.format(_("Sync stopped early after %d consecutive errors."), MAX_FAILED_RUN)
+            end
+
+            local msg = string.format(
+                "%s\n\nUpdated: %d\nAlready cached: %d\nFailed: %d%s",
+                status_line, updated, skipped, failed,
+                last_err and ("\n\nLast error: " .. tostring(last_err)) or ""
+            )
+            UIManager:show(InfoMessage:new{ text = msg })
+        end)
+    end
+
+    local ok_nm, NetworkMgr = pcall(require, "ui/network/manager")
+    if ok_nm and NetworkMgr and type(NetworkMgr.runWhenOnline) == "function" then
+        NetworkMgr:runWhenOnline(startSync)
+    else
+        startSync()
+    end
 end
 
 function BookGauge:promptCreateCollection()

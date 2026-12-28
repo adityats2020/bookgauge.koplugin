@@ -406,7 +406,7 @@ function M.scanTagGenres(root)
     local all_books = M.getLibraryBooks(root)
     local buckets = {}
     for _, b in ipairs(all_books) do
-        local cached = Store.getCachedBook(b.path)
+        local cached = Store.getCachedEnrichment(b.path)
         local tag = cached and type(cached.genres) == "table" and cached.genres[1] or nil
         if not tag or tag == "" then
             local m = M.parseBookMeta(b.path, false)
