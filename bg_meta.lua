@@ -327,8 +327,12 @@ function M.hasCollections()
         return false
     end
     for _, items in pairs(ReadCollection.coll) do
-        if type(items) == "table" and next(items) ~= nil then
-            return true
+        if type(items) == "table" then
+            for fp in pairs(items) do
+                if type(fp) == "string" and lfs.attributes(fp, "mode") == "file" then
+                    return true
+                end
+            end
         end
     end
     return false
@@ -443,8 +447,9 @@ function M.getCollectionsForBook(filepath)
     if not ok_rc or not ReadCollection or type(ReadCollection.coll) ~= "table" then
         return out
     end
+    local norm = Store.normalizePath(filepath)
     for coll_name, items in pairs(ReadCollection.coll) do
-        if type(items) == "table" and items[filepath] then
+        if type(items) == "table" and (items[filepath] or (norm and items[norm])) then
             table.insert(out, coll_name)
         end
     end

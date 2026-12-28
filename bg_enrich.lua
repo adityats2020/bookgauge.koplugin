@@ -169,12 +169,14 @@ function M.fetchAI(title, author, ai_cfg)
     )
 
     local prov = (ai_cfg.provider or "gemini"):lower()
+    local clean_key = (ai_cfg.api_key or ""):gsub("^Bearer%s+", "")
+    local cfg_model = (type(ai_cfg.model) == "string" and ai_cfg.model ~= "") and ai_cfg.model or nil
     local resp_text, err
 
     if prov == "gemini" then
-        local model = ai_cfg.model or "gemini-2.0-flash"
+        local model = cfg_model or "gemini-2.0-flash"
         local url = "https://generativelanguage.googleapis.com/v1beta/models/"
-            .. model .. ":generateContent?key=" .. urlEncode(ai_cfg.api_key)
+            .. model .. ":generateContent?key=" .. urlEncode(clean_key)
         local payload = json.encode({
             contents = { { parts = { { text = prompt } } } },
             generationConfig = { responseMimeType = "application/json" },
@@ -190,8 +192,8 @@ function M.fetchAI(title, author, ai_cfg)
         end
     elseif prov == "anthropic" or prov == "claude" then
         -- Anthropic Claude Messages API
-        local url = ai_cfg.base_url or "https://api.anthropic.com/v1/messages"
-        local model = ai_cfg.model or "claude-3-5-haiku-latest"
+        local url = (type(ai_cfg.base_url) == "string" and ai_cfg.base_url ~= "") and ai_cfg.base_url or "https://api.anthropic.com/v1/messages"
+        local model = cfg_model or "claude-3-5-haiku-latest"
         local payload = json.encode({
             model = model,
             max_tokens = 300,
@@ -203,7 +205,7 @@ function M.fetchAI(title, author, ai_cfg)
             "POST",
             {
                 ["Content-Type"] = "application/json",
-                ["x-api-key"] = ai_cfg.api_key,
+                ["x-api-key"] = clean_key,
                 ["anthropic-version"] = "2023-06-01",
             },
             payload
@@ -215,8 +217,8 @@ function M.fetchAI(title, author, ai_cfg)
         end
     else
         -- OpenAI-compatible endpoint (OpenAI, OpenRouter, Ollama)
-        local url = ai_cfg.base_url or "https://api.openai.com/v1/chat/completions"
-        local model = ai_cfg.model or "gpt-4o-mini"
+        local url = (type(ai_cfg.base_url) == "string" and ai_cfg.base_url ~= "") and ai_cfg.base_url or "https://api.openai.com/v1/chat/completions"
+        local model = cfg_model or "gpt-4o-mini"
         local payload = json.encode({
             model = model,
             messages = { { role = "user", content = prompt } },
@@ -228,7 +230,7 @@ function M.fetchAI(title, author, ai_cfg)
             "POST",
             {
                 ["Content-Type"] = "application/json",
-                ["Authorization"] = "Bearer " .. ai_cfg.api_key,
+                ["Authorization"] = "Bearer " .. clean_key,
             },
             payload
         )

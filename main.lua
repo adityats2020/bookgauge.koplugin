@@ -854,19 +854,32 @@ function GenreGridScreen:buildUI()
     local end_idx = math.min(#self.entries, start_idx + self.per_page - 1)
 
     local grid_rows = { align = "left" }
-    local idx = start_idx
-    while idx <= end_idx do
-        local left_tile = self:buildGenreTile(self.entries[idx], tile_w, tile_h)
-        local row_items = { align = "top", left_tile }
-        if idx + 1 <= end_idx then
-            table.insert(row_items, HorizontalSpan:new{ width = col_gap })
-            table.insert(row_items, self:buildGenreTile(self.entries[idx + 1], tile_w, tile_h))
+    if #self.entries == 0 then
+        table.insert(grid_rows, CenterContainer:new{
+            dimen = Geom:new{ w = content_w, h = avail_h },
+            TextWidget:new{
+                text = Store.isHideFinished()
+                    and _("No unread books found.")
+                    or _("No books found in your KOReader Home folder."),
+                face = Font:getFace("smallinfofont", 16),
+                fgcolor = Blitbuffer.COLOR_GRAY_3,
+            },
+        })
+    else
+        local idx = start_idx
+        while idx <= end_idx do
+            local left_tile = self:buildGenreTile(self.entries[idx], tile_w, tile_h)
+            local row_items = { align = "top", left_tile }
+            if idx + 1 <= end_idx then
+                table.insert(row_items, HorizontalSpan:new{ width = col_gap })
+                table.insert(row_items, self:buildGenreTile(self.entries[idx + 1], tile_w, tile_h))
+            end
+            table.insert(grid_rows, HorizontalGroup:new(row_items))
+            if idx + 2 <= end_idx then
+                table.insert(grid_rows, VerticalSpan:new{ width = row_gap })
+            end
+            idx = idx + 2
         end
-        table.insert(grid_rows, HorizontalGroup:new(row_items))
-        if idx + 2 <= end_idx then
-            table.insert(grid_rows, VerticalSpan:new{ width = row_gap })
-        end
-        idx = idx + 2
     end
     local grid = VerticalGroup:new(grid_rows)
 
@@ -1141,12 +1154,21 @@ function BookGauge:startPassiveSync(pending)
     local idx = 1
     local failed_run = 0
     local MAX_FAILED_RUN = 3
+    local MAX_PASSIVE_BATCH = 3
 
     local function step()
-        if idx > #pending or failed_run >= MAX_FAILED_RUN then
+        if idx > #pending or idx > MAX_PASSIVE_BATCH or failed_run >= MAX_FAILED_RUN then
             self._sync_running = false
             Meta.invalidateCache()
             return
+        end
+        local ok_nm, NetworkMgr = pcall(require, "ui/network/manager")
+        if ok_nm and NetworkMgr and type(NetworkMgr.isOnline) == "function" then
+            local ok_o, is_on = pcall(NetworkMgr.isOnline, NetworkMgr)
+            if not (ok_o and is_on) then
+                self._sync_running = false
+                return
+            end
         end
         local b = pending[idx]
         idx = idx + 1
@@ -1201,10 +1223,13 @@ function BookGauge:syncMetadataOverWifi()
     end
 
     local function startSync()
+        if self._sync_running then return end
+        self._sync_running = true
         local root = Store.getBooksRoot()
         local pending, skipped = self:getPendingSyncBooks(root)
 
         if #pending == 0 then
+            self._sync_running = false
             UIManager:show(InfoMessage:new{
                 text = string.format(_("All %d books are already synced."), skipped),
                 timeout = 3,
@@ -1214,18 +1239,22 @@ function BookGauge:syncMetadataOverWifi()
 
         local ok_trap, Trapper = pcall(require, "ui/trapper")
         if not ok_trap or not Trapper then
+            self._sync_running = false
             UIManager:show(InfoMessage:new{ text = _("Background sync helper (ui/trapper) unavailable.") })
             return
         end
 
-        self._sync_running = true
         local MAX_FAILED_RUN = 3
         local PACE_DELAY = 0.35
 
         local function breathe(sec)
             local co = coroutine.running()
             if co then
-                UIManager:scheduleIn(sec or 0, function() coroutine.resume(co) end)
+                UIManager:scheduleIn(sec or 0, function()
+                    if coroutine.status(co) == "suspended" then
+                        coroutine.resume(co)
+                    end
+                end)
                 coroutine.yield()
             end
         end

@@ -42,6 +42,17 @@ function M.save()
     end
 end
 
+local ok_ffi, ffiUtil = pcall(require, "ffi/util")
+
+function M.normalizePath(filepath)
+    if not filepath then return nil end
+    if ok_ffi and ffiUtil and ffiUtil.realpath then
+        local rp = ffiUtil.realpath(filepath)
+        if rp and rp ~= "" then return rp end
+    end
+    return (filepath:gsub("^/sdcard/", "/storage/emulated/0/"))
+end
+
 function M.getCache()
     if not _cache then
         _cache = LuaSettings:open(CACHE_PATH)
@@ -53,7 +64,8 @@ function M.getCachedEnrichment(filepath)
     if not filepath then return nil end
     local books = M.getCache():readSetting("books")
     if type(books) == "table" then
-        return books[filepath]
+        local norm = M.normalizePath(filepath)
+        return books[norm] or books[filepath]
     end
     return nil
 end
@@ -63,7 +75,7 @@ function M.saveCachedEnrichment(filepath, entry)
     local cache = M.getCache()
     local books = cache:readSetting("books")
     if type(books) ~= "table" then books = {} end
-    books[filepath] = entry
+    books[M.normalizePath(filepath)] = entry
     cache:saveSetting("books", books)
     cache:flush()
 end
@@ -138,9 +150,7 @@ function M.setAIConfig(provider, api_key, model)
     local s = M.getSettings()
     s:saveSetting("ai_provider", (provider and provider ~= "") and provider or "gemini")
     s:saveSetting("ai_api_key", (api_key and api_key ~= "") and api_key or nil)
-    if model and model ~= "" then
-        s:saveSetting("ai_model", model)
-    end
+    s:saveSetting("ai_model", (model and model ~= "") and model or nil)
     M.save()
 end
 
@@ -228,13 +238,18 @@ function M.discoverHardcoverToken()
     return nil, nil
 end
 
+local function nonEmpty(v)
+    return (type(v) == "string" and v ~= "") and v or nil
+end
+
 function M.discoverAIKey()
     local own = M.getSettings():readSetting("ai_api_key")
     if own and own ~= "" then
         return {
-            provider = M.getSettings():readSetting("ai_provider") or "gemini",
+            provider = nonEmpty(M.getSettings():readSetting("ai_provider")) or "gemini",
             api_key = own,
-            model = M.getSettings():readSetting("ai_model"),
+            model = nonEmpty(M.getSettings():readSetting("ai_model")),
+            base_url = nonEmpty(M.getSettings():readSetting("ai_base_url")),
             source = "bookgauge",
         }
     end
@@ -245,9 +260,10 @@ function M.discoverAIKey()
     local shared = safeDofile(settings_dir .. "/api_keys.lua")
     if shared and shared.ai_api_key and shared.ai_api_key ~= "" then
         return {
-            provider = shared.ai_provider or "gemini",
+            provider = nonEmpty(shared.ai_provider) or "gemini",
             api_key = shared.ai_api_key,
-            model = shared.ai_model,
+            model = nonEmpty(shared.ai_model),
+            base_url = nonEmpty(shared.base_url),
             source = "settings/api_keys.lua",
         }
     end
@@ -256,7 +272,13 @@ function M.discoverAIKey()
     if asst_cfg and type(asst_cfg.provider_settings) == "table" then
         for prov, pcfg in pairs(asst_cfg.provider_settings) do
             if type(pcfg) == "table" and pcfg.api_key and pcfg.api_key ~= "" then
-                return { provider = prov, api_key = pcfg.api_key, model = pcfg.model, source = "assistant.koplugin" }
+                return {
+                    provider = prov,
+                    api_key = pcfg.api_key,
+                    model = nonEmpty(pcfg.model),
+                    base_url = nonEmpty(pcfg.base_url),
+                    source = "assistant.koplugin",
+                }
             end
         end
     end
@@ -265,7 +287,13 @@ function M.discoverAIKey()
     if asst_set and type(asst_set.provider_settings) == "table" then
         for prov, pcfg in pairs(asst_set.provider_settings) do
             if type(pcfg) == "table" and pcfg.api_key and pcfg.api_key ~= "" then
-                return { provider = prov, api_key = pcfg.api_key, model = pcfg.model, source = "settings/assistant.lua" }
+                return {
+                    provider = prov,
+                    api_key = pcfg.api_key,
+                    model = nonEmpty(pcfg.model),
+                    base_url = nonEmpty(pcfg.base_url),
+                    source = "settings/assistant.lua",
+                }
             end
         end
     end
