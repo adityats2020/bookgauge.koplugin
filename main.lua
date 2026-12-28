@@ -1101,13 +1101,27 @@ function BookGauge:promptAIConfig()
     dlg:onShowKeyboard()
 end
 
+local TIER_RANK = { tier1 = 1, tier2 = 2, tier3 = 3 }
+
+local function getTargetSyncTier()
+    local dbg = Store.getDebugTier()
+    if dbg == "tier1" or dbg == "tier2" or dbg == "tier3" then
+        return dbg
+    end
+    if Store.discoverAIKey() then return "tier3" end
+    if Store.discoverHardcoverToken() then return "tier2" end
+    return "tier1"
+end
+
 function BookGauge:getPendingSyncBooks(root)
+    local target_rank = TIER_RANK[getTargetSyncTier()] or 1
     local books = Meta.getLibraryBooks(root, true)
     local pending = {}
     local skipped = 0
     for idx, b in ipairs(books) do
         local existing = Store.getCachedEnrichment(b.path)
-        if existing and existing.tier == "tier3" then
+        local cached_rank = existing and TIER_RANK[existing.tier] or 0
+        if cached_rank >= target_rank then
             skipped = skipped + 1
         else
             local m = Meta.parseBookMeta(b.path, false)
