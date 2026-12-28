@@ -31,7 +31,7 @@ A clean, modern **KOReader** plugin to quickly gauge and pick your next book by 
 * **Dynamic Categorization:** 1-tap top bar to browse by **Genres** (or **Collections** / **Topics**), **Effort to Read** (`1/5–5/5`), **Pace**, **Authors**, **Length**, or **Currently Reading & Recent**.
 * **Hold-to-Preview & Shared Collections:** Long-press any book row for full details, **Add / Remove Collection** (synced with native KOReader `ReadCollection`, SimpleUI, and Bookshelf), or **Open Book**.
 * **Unread Filter & Paging:** Toggle `All` / `Unread ✓` in the footer, tap `Page X / Y` to jump to any page, or turn pages with swipes and hardware page buttons.
-* **On-Device Wi-Fi Sync (Non-Destructive):** **Sync Metadata over Wi-Fi** caches Open Library, Hardcover, or AI metadata into `koreader/settings/bookgauge_cache.lua` without modifying your EPUB files.
+* **Automatic & On-Demand Wi-Fi Sync (Non-Destructive):** When Wi-Fi is already connected, new books auto-sync silently in the background (`Auto-Sync New Books`). When offline with unsynced books, BookGauge shows a `Sync (N)` footer badge and a 1-time **Enable Wi-Fi & Sync** prompt. All metadata is cached in `koreader/settings/bookgauge_cache.lua` without modifying your EPUB files.
 * **Cached Offline Browsing:** Once book metadata is cached in `bookgauge_cache.lua` or KOReader's `bookinfo_cache.sqlite3`, browsing genres, moods, and covers works offline without Wi-Fi.
 * **Works With Any KOReader UI:**
   * **Native KOReader:** Opens from **Top Menu → Tools → Book Mood Browser**, or bind **Book Mood Browser** (`bookgauge_open`) in **Gesture Manager**.

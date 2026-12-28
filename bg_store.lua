@@ -120,6 +120,15 @@ function M.setHideFinished(val)
     M.save()
 end
 
+function M.isAutoSyncOnline()
+    return M.getSettings():nilOrTrue("auto_sync_online")
+end
+
+function M.setAutoSyncOnline(val)
+    M.getSettings():saveSetting("auto_sync_online", val and true or false)
+    M.save()
+end
+
 function M.setHardcoverToken(token)
     M.getSettings():saveSetting("hardcover_token", (token and token ~= "") and token or nil)
     M.save()

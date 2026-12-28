@@ -647,6 +647,21 @@ function BookCardsScreen:buildUI()
         UIManager:close(self)
         if self.on_refresh then self.on_refresh() end
     end))
+    if self.unsynced_count and self.unsynced_count > 0 and self.on_sync then
+        table.insert(footer_items, HorizontalSpan:new{ width = Screen:scaleBySize(12) })
+        table.insert(footer_items, Button:new{
+            text = string.format(_("Sync (%d)"), self.unsynced_count),
+            bordersize = Screen:scaleBySize(1),
+            radius = Screen:scaleBySize(6),
+            padding_h = Screen:scaleBySize(10),
+            padding_v = Screen:scaleBySize(4),
+            text_font_size = 15,
+            callback = function()
+                UIManager:close(self)
+                self.on_sync()
+            end,
+        })
+    end
     local dbg_btn = buildDebugBadge(tier, function()
         self.tier = resolveActiveTier(Store.getBooksRoot())
         self:buildUI()
@@ -896,6 +911,21 @@ function GenreGridScreen:buildUI()
         UIManager:close(self)
         if self.on_refresh then self.on_refresh() end
     end))
+    if self.unsynced_count and self.unsynced_count > 0 and self.on_sync then
+        table.insert(footer_items, HorizontalSpan:new{ width = Screen:scaleBySize(12) })
+        table.insert(footer_items, Button:new{
+            text = string.format(_("Sync (%d)"), self.unsynced_count),
+            bordersize = Screen:scaleBySize(1),
+            radius = Screen:scaleBySize(6),
+            padding_h = Screen:scaleBySize(10),
+            padding_v = Screen:scaleBySize(4),
+            text_font_size = 15,
+            callback = function()
+                UIManager:close(self)
+                self.on_sync()
+            end,
+        })
+    end
     local dbg_btn = buildDebugBadge(tier, function()
         UIManager:close(self)
         if self.on_tier_changed then self.on_tier_changed() end
@@ -1071,6 +1101,85 @@ function BookGauge:promptAIConfig()
     dlg:onShowKeyboard()
 end
 
+function BookGauge:getPendingSyncBooks(root)
+    local books = Meta.getLibraryBooks(root, true)
+    local pending = {}
+    local skipped = 0
+    for idx, b in ipairs(books) do
+        local existing = Store.getCachedEnrichment(b.path)
+        if existing and existing.tier == "tier3" then
+            skipped = skipped + 1
+        else
+            local m = Meta.parseBookMeta(b.path, false)
+            if m and m.effort and m.mood then
+                skipped = skipped + 1
+            else
+                table.insert(pending, b)
+            end
+        end
+    end
+    return pending, skipped
+end
+
+function BookGauge:startPassiveSync(pending)
+    if self._sync_running or not pending or #pending == 0 then return end
+    self._sync_running = true
+    local idx = 1
+    local failed_run = 0
+    local MAX_FAILED_RUN = 3
+
+    local function step()
+        if idx > #pending or failed_run >= MAX_FAILED_RUN then
+            self._sync_running = false
+            Meta.invalidateCache()
+            return
+        end
+        local b = pending[idx]
+        idx = idx + 1
+        local m = Meta.parseBookMeta(b.path, false)
+        local title = m.title or b.name:gsub("%.[^%.]+$", "")
+        local res = Enrich.enrichBook(b.path, title, m.authors)
+        if res then
+            failed_run = 0
+        else
+            failed_run = failed_run + 1
+        end
+        UIManager:scheduleIn(0.6, step)
+    end
+    UIManager:scheduleIn(0.6, step)
+end
+
+function BookGauge:checkUnsyncedOnOpen(root, pending)
+    if not pending or #pending == 0 or self._sync_running then return end
+    local ok_nm, NetworkMgr = pcall(require, "ui/network/manager")
+    local is_online = false
+    if ok_nm and NetworkMgr and type(NetworkMgr.isOnline) == "function" then
+        local ok_o, res_o = pcall(NetworkMgr.isOnline, NetworkMgr)
+        is_online = ok_o and res_o == true
+    end
+
+    if is_online then
+        if Store.isAutoSyncOnline() then
+            self:startPassiveSync(pending)
+        end
+    elseif not self._sync_prompted_this_session then
+        self._sync_prompted_this_session = true
+        UIManager:scheduleIn(0.2, function()
+            UIManager:show(ConfirmBox:new{
+                text = string.format(
+                    _("%d book(s) don't have synced Mood/Pace metadata yet.\n\nEnable Wi-Fi and sync now?"),
+                    #pending
+                ),
+                cancel_text = _("Not Now"),
+                ok_text = _("Enable Wi-Fi & Sync"),
+                ok_callback = function()
+                    self:syncMetadataOverWifi()
+                end,
+            })
+        end)
+    end
+end
+
 function BookGauge:syncMetadataOverWifi()
     if self._sync_running then
         UIManager:show(InfoMessage:new{ text = _("Metadata sync is already running."), timeout = 3 })
@@ -1079,17 +1188,7 @@ function BookGauge:syncMetadataOverWifi()
 
     local function startSync()
         local root = Store.getBooksRoot()
-        local books = Meta.getLibraryBooks(root, true)
-        local pending = {}
-        local skipped = 0
-        for idx, b in ipairs(books) do
-            local existing = Store.getCachedEnrichment(b.path)
-            if existing and existing.tier == "tier3" then
-                skipped = skipped + 1
-            else
-                table.insert(pending, b)
-            end
-        end
+        local pending, skipped = self:getPendingSyncBooks(root)
 
         if #pending == 0 then
             UIManager:show(InfoMessage:new{
@@ -1303,6 +1402,11 @@ function BookGauge:addToMainMenu(menu_items)
             callback = function() self:syncMetadataOverWifi() end,
         },
         {
+            text = _("Auto-Sync New Books (When Online)"),
+            checked_func = function() return Store.isAutoSyncOnline() end,
+            callback = function() Store.setAutoSyncOnline(not Store.isAutoSyncOnline()) end,
+        },
+        {
             text = _("Hide Finished Books (Unread Only)"),
             checked_func = function() return Store.isHideFinished() end,
             callback = function() Store.setHideFinished(not Store.isHideFinished()) end,
@@ -1431,6 +1535,7 @@ function BookGauge:showMode(mode_id)
         local tier_cb = function() self:showMode("genres") end
 
         if mode_id == "genres" then
+            local pending_sync = self:getPendingSyncBooks(root)
             local genres = Meta.scanTopGenres(root)
             local entries = {}
             for _, g in ipairs(genres) do
@@ -1462,10 +1567,13 @@ function BookGauge:showMode(mode_id)
                 entries = entries,
                 tier = tier,
                 active_mode = "genres",
+                unsynced_count = #pending_sync,
+                on_sync = function() self:syncMetadataOverWifi() end,
                 on_switch_mode = switch_cb,
                 on_tier_changed = tier_cb,
                 on_refresh = function() self:showMode("genres") end,
             })
+            self:checkUnsyncedOnOpen(root, pending_sync)
         elseif mode_id == "length" then
             self:showGroupedMode("length", _("By Length"), Meta.groupByLength(Meta.getLibraryBooks(root)), tier, switch_cb, tier_cb)
         elseif mode_id == "effort" then
