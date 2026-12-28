@@ -81,14 +81,23 @@ Depending on how your files are organized, choose the best grouping under **Tool
 
 ---
 
-## Tokens & Wi-Fi Sync
+## Setting Up Tier 2 & Tier 3 (Tokens & Wi-Fi Sync)
 
-### Option A: In-App Setup (Recommended)
-1. Open **Top Menu → Tools → Book Mood Browser → Configure Tokens (Tier 2 & 3)**.
-2. Paste a free **Hardcover.app** personal token (`hardcover.app/account/api`) for **Tier 2**, or a **Gemini / OpenAI** key for **Tier 3**.
-3. Tap **Detected Credentials Status** to verify your active tier, then run **Sync Metadata over Wi-Fi** *(runs per book over Wi-Fi and caches results in `settings/bookgauge_cache.lua` without altering EPUB files)*.
+### Tier 2: Hardcover Community (Free)
+1. Create or sign in to a free account at [**Hardcover.app**](https://hardcover.app/).
+2. Open [**Hardcover API Settings**](https://hardcover.app/account/api) and copy your personal API token.
+3. In KOReader, open **Top Menu → Tools → Book Mood Browser → Configure Tokens (Tier 2 & 3) → Set Hardcover Token (Tier 2)** and paste your token.
+4. Tap **Detected Credentials Status** to verify, then run **Sync Metadata over Wi-Fi** to fetch community-voted **Pace** and **Mood** tags.
 
-### Option B: Universal Token Auto-Discovery (No Re-Entry Needed)
+### Tier 3: Full AI Experience (BYO API Key)
+1. Get an API key from your preferred provider:
+   * **Google Gemini (free tier available):** [**Google AI Studio — Get API Key**](https://aistudio.google.com/app/apikey)
+   * **OpenAI:** [**OpenAI Platform — API Keys**](https://platform.openai.com/api-keys)
+   * **Ollama (local / self-hosted, free):** [**Ollama**](https://ollama.com/) *(configure `ai_provider = "ollama"` and `base_url` in `koreader/settings/api_keys.lua`)*
+2. In KOReader, open **Top Menu → Tools → Book Mood Browser → Configure Tokens (Tier 2 & 3) → Set AI Provider & Key (Tier 3)** and enter your provider (`gemini` or `openai`) and key.
+3. Tap **Detected Credentials Status** to confirm `Active Tier: T3: Full AI`, then run **Sync Metadata over Wi-Fi** *(caches `Effort to Read`, `Themes`, and spoiler-free `Mood` in `koreader/settings/bookgauge_cache.lua` without modifying EPUB files)*.
+
+### Universal Token Auto-Discovery (No Re-Entry Needed)
 If you already use other KOReader plugins, `bookgauge.koplugin` automatically discovers credentials in this order:
 1. **Plugin settings:** `koreader/settings/bookgauge.lua`
 2. **Shared keys file:** `koreader/settings/api_keys.lua` (see [`api_keys.example.lua`](api_keys.example.lua))
