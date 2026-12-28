@@ -1,0 +1,278 @@
+-- bg_store.lua — Portable settings, enrichment cache, history, and universal token auto-discovery.
+
+local DataStorage = require("datastorage")
+local Device = require("device")
+local LuaSettings = require("luasettings")
+local lfs = require("libs/libkoreader-lfs")
+
+local M = {}
+
+local SETTINGS_PATH = DataStorage:getSettingsDir() .. "/bookgauge.lua"
+local CACHE_PATH = DataStorage:getSettingsDir() .. "/bookgauge_cache.lua"
+local _settings = nil
+local _cache = nil
+
+local SUPPORTED_EXTS = {
+    epub = true,
+    kepub = true,
+    mobi = true,
+    azw3 = true,
+    pdf = true,
+    fb2 = true,
+    cbz = true,
+    djvu = true,
+}
+
+function M.isSupportedBook(filename)
+    if not filename then return false end
+    local ext = filename:lower():match("%.([^%.]+)$")
+    return ext ~= nil and SUPPORTED_EXTS[ext] == true
+end
+
+function M.getSettings()
+    if not _settings then
+        _settings = LuaSettings:open(SETTINGS_PATH)
+    end
+    return _settings
+end
+
+function M.save()
+    if _settings then
+        _settings:flush()
+    end
+end
+
+function M.getCache()
+    if not _cache then
+        _cache = LuaSettings:open(CACHE_PATH)
+    end
+    return _cache
+end
+
+function M.getCachedEnrichment(filepath)
+    if not filepath then return nil end
+    local books = M.getCache():readSetting("books")
+    if type(books) == "table" then
+        return books[filepath]
+    end
+    return nil
+end
+
+function M.saveCachedEnrichment(filepath, entry)
+    if not filepath or type(entry) ~= "table" then return end
+    local cache = M.getCache()
+    local books = cache:readSetting("books")
+    if type(books) ~= "table" then books = {} end
+    books[filepath] = entry
+    cache:saveSetting("books", books)
+    cache:flush()
+end
+
+-- Preferences
+function M.isDebugMode()
+    return M.getSettings():readSetting("debug_mode") == true
+end
+
+function M.setDebugMode(val)
+    M.getSettings():saveSetting("debug_mode", val and true or false)
+    M.save()
+end
+
+function M.getDebugTier()
+    return M.getSettings():readSetting("debug_tier") or "auto"
+end
+
+function M.setDebugTier(tier)
+    M.getSettings():saveSetting("debug_tier", tier)
+    M.save()
+end
+
+function M.cycleDebugTier()
+    local order = { "tier1", "tier2", "tier3", "auto" }
+    local cur = M.getDebugTier()
+    local next_tier = "tier1"
+    for i, t in ipairs(order) do
+        if t == cur then
+            next_tier = order[(i % #order) + 1]
+            break
+        end
+    end
+    M.setDebugTier(next_tier)
+    return next_tier
+end
+
+-- "folders" (default) | "tags"
+function M.getGenreSource()
+    return M.getSettings():readSetting("genre_source") or "folders"
+end
+
+function M.setGenreSource(src)
+    M.getSettings():saveSetting("genre_source", src)
+    M.save()
+end
+
+function M.isHideFinished()
+    return M.getSettings():readSetting("hide_finished") == true
+end
+
+function M.setHideFinished(val)
+    M.getSettings():saveSetting("hide_finished", val and true or false)
+    M.save()
+end
+
+function M.setHardcoverToken(token)
+    M.getSettings():saveSetting("hardcover_token", (token and token ~= "") and token or nil)
+    M.save()
+end
+
+function M.setAIConfig(provider, api_key, model)
+    local s = M.getSettings()
+    s:saveSetting("ai_provider", (provider and provider ~= "") and provider or "gemini")
+    s:saveSetting("ai_api_key", (api_key and api_key ~= "") and api_key or nil)
+    if model and model ~= "" then
+        s:saveSetting("ai_model", model)
+    end
+    M.save()
+end
+
+function M.getBooksRoot()
+    local custom = M.getSettings():readSetting("books_root")
+    if custom and lfs.attributes(custom, "mode") == "directory" then
+        return custom
+    end
+    if G_reader_settings then
+        local home = G_reader_settings:readSetting("home_dir")
+        if home and lfs.attributes(home, "mode") == "directory" then
+            return home
+        end
+    end
+    if lfs.attributes("/storage/emulated/0/NOOK", "mode") == "directory" then
+        return "/storage/emulated/0/NOOK"
+    end
+    return Device.home_dir or "/storage/emulated/0"
+end
+
+function M.setBooksRoot(path)
+    M.getSettings():saveSetting("books_root", (path and path ~= "") and path or nil)
+    M.save()
+end
+
+function M.getHistoryBooks()
+    local books = {}
+    local seen = {}
+    local function addIfValid(f)
+        if f and M.isSupportedBook(f) and not seen[f] and lfs.attributes(f, "mode") == "file" then
+            seen[f] = true
+            local name = f:match("([^/]+)$") or f
+            table.insert(books, { name = name, path = f })
+        end
+    end
+
+    local ok_rh, ReadHistory = pcall(require, "readhistory")
+    if ok_rh and ReadHistory and ReadHistory.hist then
+        for _, item in ipairs(ReadHistory.hist) do
+            addIfValid(item and item.file)
+        end
+        return books
+    end
+
+    local hist_path = DataStorage:getDataDir() .. "/history.lua"
+    local ok, hist = pcall(dofile, hist_path)
+    if ok and type(hist) == "table" then
+        for _, item in ipairs(hist) do
+            addIfValid(item and item.file)
+        end
+    end
+    return books
+end
+
+local function safeDofile(path)
+    if lfs.attributes(path, "mode") ~= "file" then return nil end
+    local ok, res = pcall(dofile, path)
+    if ok and type(res) == "table" then return res end
+    return nil
+end
+
+function M.discoverHardcoverToken()
+    local own = M.getSettings():readSetting("hardcover_token")
+    if own and own ~= "" then return own, "bookgauge" end
+
+    local settings_dir = DataStorage:getSettingsDir()
+    local data_dir = DataStorage:getDataDir()
+
+    local shared = safeDofile(settings_dir .. "/api_keys.lua")
+    if shared and shared.hardcover_token and shared.hardcover_token ~= "" then
+        return shared.hardcover_token, "settings/api_keys.lua"
+    end
+
+    local hc_app = safeDofile(data_dir .. "/plugins/hardcoverapp.koplugin/hardcover_config.lua")
+    if hc_app and hc_app.token and hc_app.token ~= "" then
+        return hc_app.token, "hardcoverapp.koplugin"
+    end
+
+    local hc_sync = safeDofile(settings_dir .. "/hardcoversync.lua")
+    if hc_sync and (hc_sync.api_token or hc_sync.token) then
+        local tok = hc_sync.api_token or hc_sync.token
+        if tok ~= "" then return tok, "hardcoversync.lua" end
+    end
+
+    return nil, nil
+end
+
+function M.discoverAIKey()
+    local own = M.getSettings():readSetting("ai_api_key")
+    if own and own ~= "" then
+        return {
+            provider = M.getSettings():readSetting("ai_provider") or "gemini",
+            api_key = own,
+            model = M.getSettings():readSetting("ai_model"),
+            source = "bookgauge",
+        }
+    end
+
+    local settings_dir = DataStorage:getSettingsDir()
+    local data_dir = DataStorage:getDataDir()
+
+    local shared = safeDofile(settings_dir .. "/api_keys.lua")
+    if shared and shared.ai_api_key and shared.ai_api_key ~= "" then
+        return {
+            provider = shared.ai_provider or "gemini",
+            api_key = shared.ai_api_key,
+            model = shared.ai_model,
+            source = "settings/api_keys.lua",
+        }
+    end
+
+    local asst_cfg = safeDofile(data_dir .. "/plugins/assistant.koplugin/configuration.lua")
+    if asst_cfg and type(asst_cfg.provider_settings) == "table" then
+        for prov, pcfg in pairs(asst_cfg.provider_settings) do
+            if type(pcfg) == "table" and pcfg.api_key and pcfg.api_key ~= "" then
+                return { provider = prov, api_key = pcfg.api_key, model = pcfg.model, source = "assistant.koplugin" }
+            end
+        end
+    end
+
+    local asst_set = safeDofile(settings_dir .. "/assistant.lua")
+    if asst_set and type(asst_set.provider_settings) == "table" then
+        for prov, pcfg in pairs(asst_set.provider_settings) do
+            if type(pcfg) == "table" and pcfg.api_key and pcfg.api_key ~= "" then
+                return { provider = prov, api_key = pcfg.api_key, model = pcfg.model, source = "settings/assistant.lua" }
+            end
+        end
+    end
+
+    return nil
+end
+
+-- Auto-detects effective tier honestly: only uses Tier 3 if AI key OR enriched Tier 3 metadata exists.
+function M.getEffectiveTier(has_tier3_meta, has_tier2_meta)
+    local dbg = M.getDebugTier()
+    if dbg == "tier1" or dbg == "tier2" or dbg == "tier3" then
+        return dbg
+    end
+    if M.discoverAIKey() or has_tier3_meta then return "tier3" end
+    if M.discoverHardcoverToken() or has_tier2_meta then return "tier2" end
+    return "tier1"
+end
+
+return M

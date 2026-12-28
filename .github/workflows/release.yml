@@ -1,0 +1,29 @@
+name: Release Plugin Zip
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Package bookgauge.koplugin.zip
+        run: |
+          mkdir -p dist/bookgauge.koplugin
+          cp _meta.lua bg_store.lua bg_meta.lua bg_enrich.lua main.lua LICENSE README.md CHANGELOG.md api_keys.example.lua dist/bookgauge.koplugin/
+          cd dist
+          zip -r ../bookgauge.koplugin.zip bookgauge.koplugin
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: bookgauge.koplugin.zip
+          generate_release_notes: true

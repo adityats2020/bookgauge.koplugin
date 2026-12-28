@@ -1,0 +1,17 @@
+# Local secrets & device settings
+api_keys.lua
+bookgauge.lua
+hardcover_config.lua
+configuration.lua
+*.bak
+*.log
+
+# Build & test artifacts
+*.zip
+test_artifacts/
+__pycache__/
+*.pyc
+
+# OS files
+.DS_Store
+Thumbs.db

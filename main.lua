@@ -1,0 +1,1440 @@
+local Blitbuffer = require("ffi/blitbuffer")
+local Button = require("ui/widget/button")
+local ButtonDialog = require("ui/widget/buttondialog")
+local CenterContainer = require("ui/widget/container/centercontainer")
+local ConfirmBox = require("ui/widget/confirmbox")
+local DataStorage = require("datastorage")
+local Device = require("device")
+local Dispatcher = require("dispatcher")
+local Font = require("ui/font")
+local FrameContainer = require("ui/widget/container/framecontainer")
+local Geom = require("ui/geometry")
+local GestureRange = require("ui/gesturerange")
+local HorizontalGroup = require("ui/widget/horizontalgroup")
+local HorizontalSpan = require("ui/widget/horizontalspan")
+local ImageWidget = require("ui/widget/imagewidget")
+local InfoMessage = require("ui/widget/infomessage")
+local InputContainer = require("ui/widget/container/inputcontainer")
+local InputDialog = require("ui/widget/inputdialog")
+local LeftContainer = require("ui/widget/container/leftcontainer")
+local LineWidget = require("ui/widget/linewidget")
+local MultiInputDialog = require("ui/widget/multiinputdialog")
+local ReaderUI = require("apps/reader/readerui")
+local Screen = Device.screen
+local SpinWidget = require("ui/widget/spinwidget")
+local TextBoxWidget = require("ui/widget/textboxwidget")
+local TextWidget = require("ui/widget/textwidget")
+local TopContainer = require("ui/widget/container/topcontainer")
+local UIManager = require("ui/uimanager")
+local VerticalGroup = require("ui/widget/verticalgroup")
+local VerticalSpan = require("ui/widget/verticalspan")
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local _ = require("gettext")
+
+local Store = require("bg_store")
+local Meta = require("bg_meta")
+local Enrich = require("bg_enrich")
+
+local TIER_LABELS = {
+    tier1 = "T1: Zero-Setup",
+    tier2 = "T2: Hardcover",
+    tier3 = "T3: Full AI",
+}
+
+local function getFirstTabLabel()
+    local src = Meta.getEffectiveGenreSource()
+    if src == "collections" then return _("Collections") end
+    if src == "tags" then return _("Topics") end
+    return _("Genres")
+end
+
+local function getModesForTier(tier)
+    local first_label = getFirstTabLabel()
+    if tier == "tier1" then
+        return {
+            { id = "genres",  label = first_label },
+            { id = "length",  label = _("Length") },
+            { id = "authors", label = _("Authors") },
+            { id = "reading", label = _("Reading") },
+        }
+    elseif tier == "tier2" then
+        return {
+            { id = "genres",  label = first_label },
+            { id = "pace",    label = _("Pace") },
+            { id = "moods",   label = _("Moods") },
+            { id = "authors", label = _("Authors") },
+            { id = "reading", label = _("Reading") },
+        }
+    else
+        return {
+            { id = "genres",  label = first_label },
+            { id = "effort",  label = _("Effort") },
+            { id = "pace",    label = _("Pace") },
+            { id = "authors", label = _("Authors") },
+            { id = "reading", label = _("Reading") },
+        }
+    end
+end
+
+local function resolveActiveTier(root)
+    local all = Meta.getLibraryBooks(root)
+    local has_t3, has_t2 = Meta.detectLibraryTierCapabilities(all)
+    return Store.getEffectiveTier(has_t3, has_t2)
+end
+
+local function makeCoverThumbFromInfo(info, fallback_title, max_w, max_h)
+    if info and info.cover_bb and info.cover_w and info.cover_h and info.cover_w > 0 and info.cover_h > 0 then
+        local scale = math.min(max_w / info.cover_w, max_h / info.cover_h)
+        local img = ImageWidget:new{
+            image = info.cover_bb,
+            scale_factor = scale,
+            image_disposable = true,
+        }
+        return CenterContainer:new{
+            dimen = Geom:new{ w = max_w, h = max_h },
+            FrameContainer:new{
+                padding = 0,
+                margin = 0,
+                bordersize = Screen:scaleBySize(1),
+                color = Blitbuffer.COLOR_LIGHT_GRAY,
+                img,
+            },
+        }
+    end
+    return FrameContainer:new{
+        width = max_w,
+        height = max_h,
+        bordersize = Screen:scaleBySize(1),
+        color = Blitbuffer.COLOR_LIGHT_GRAY,
+        background = Blitbuffer.COLOR_GRAY_E,
+        CenterContainer:new{
+            dimen = Geom:new{ w = max_w - 4, h = max_h - 4 },
+            TextBoxWidget:new{
+                text = (info and info.title) or fallback_title,
+                face = Font:getFace("smallinfofont", 11),
+                width = max_w - Screen:scaleBySize(8),
+                alignment = "center",
+            },
+        },
+    }
+end
+
+local function makeCoverThumb(filepath, fallback_title, max_w, max_h)
+    return makeCoverThumbFromInfo(Meta.getBookInfoWithCover(filepath), fallback_title, max_w, max_h)
+end
+
+local function buildModeSwitcher(active_mode, tier, content_w, on_switch)
+    local modes = getModesForTier(tier)
+    local bar_items = { align = "center" }
+    local gap = Screen:scaleBySize(10)
+    for i, m in ipairs(modes) do
+        if i > 1 then
+            table.insert(bar_items, HorizontalSpan:new{ width = gap })
+        end
+        local is_active = (m.id == active_mode)
+        local mode_id = m.id
+        local btn = Button:new{
+            text = m.label,
+            bordersize = 0,
+            padding_left = Screen:scaleBySize(6),
+            padding_right = Screen:scaleBySize(6),
+            padding_top = Screen:scaleBySize(6),
+            padding_bottom = Screen:scaleBySize(6),
+            text_font_size = 16,
+            text_font_bold = is_active,
+            callback = function()
+                if not is_active and on_switch then
+                    on_switch(mode_id)
+                end
+            end,
+        }
+        if is_active then
+            btn = VerticalGroup:new{
+                align = "center",
+                btn,
+                LineWidget:new{
+                    dimen = Geom:new{ w = btn:getSize().w, h = Screen:scaleBySize(2) },
+                    background = Blitbuffer.COLOR_BLACK,
+                },
+            }
+        end
+        table.insert(bar_items, btn)
+    end
+    return CenterContainer:new{
+        dimen = Geom:new{ w = content_w, h = Screen:scaleBySize(42) },
+        HorizontalGroup:new(bar_items),
+    }
+end
+
+local function buildUnreadToggle(on_toggle)
+    local active = Store.isHideFinished()
+    return Button:new{
+        text = active and _("Unread ✓") or _("All"),
+        bordersize = Screen:scaleBySize(1),
+        radius = Screen:scaleBySize(4),
+        padding_left = Screen:scaleBySize(8),
+        padding_right = Screen:scaleBySize(8),
+        padding_top = Screen:scaleBySize(3),
+        padding_bottom = Screen:scaleBySize(3),
+        text_font_size = 13,
+        text_font_bold = active,
+        callback = function()
+            Store.setHideFinished(not active)
+            if on_toggle then on_toggle() end
+        end,
+    }
+end
+
+local function buildDebugBadge(tier, on_cycle)
+    if not Store.isDebugMode() then return nil end
+    local label = "[" .. (TIER_LABELS[tier] or tier) .. "]"
+    return Button:new{
+        text = label,
+        bordersize = Screen:scaleBySize(1),
+        radius = Screen:scaleBySize(4),
+        padding_left = Screen:scaleBySize(6),
+        padding_right = Screen:scaleBySize(6),
+        padding_top = Screen:scaleBySize(2),
+        padding_bottom = Screen:scaleBySize(2),
+        text_font_size = 13,
+        callback = function()
+            Store.cycleDebugTier()
+            if on_cycle then on_cycle() end
+        end,
+    }
+end
+
+-- Attach unified KOReader hardware keys + horizontal swipe paging to any screen widget.
+local function attachPagingControls(widget)
+    if Device:hasKeys() then
+        widget.key_events = {
+            NextPage = { { Device.input.group.PgFwd } },
+            PrevPage = { { Device.input.group.PgBack } },
+            CloseScreen = { { Device.input.group.Back } },
+        }
+    end
+    widget.ges_events = {
+        SwipePage = {
+            GestureRange:new{
+                ges = "swipe",
+                range = widget.dimen,
+            },
+        },
+    }
+    function widget:onSwipePage(_, ges)
+        if ges.direction == "west" then
+            return self:onNextPage()
+        elseif ges.direction == "east" then
+            return self:onPrevPage()
+        end
+        return false
+    end
+    function widget:onCloseScreen()
+        UIManager:close(self)
+        if self.on_back then self.on_back() end
+        return true
+    end
+end
+
+-- =========================================================================
+-- Screen 2: Borderless Modern Book Mood Rows
+-- =========================================================================
+local BookCardsScreen = InputContainer:extend{
+    genre_label = "",
+    books = nil,
+    page = 1,
+    per_page = 3,
+    tier = "tier3",
+    on_back = nil,
+    active_mode = nil,
+    on_switch_mode = nil,
+    on_refresh = nil,
+}
+
+function BookCardsScreen:init()
+    self.dimen = Geom:new{ w = Screen:getWidth(), h = Screen:getHeight() }
+    self.per_page = (Screen:getHeight() < Screen:getWidth()) and 2 or 3
+    attachPagingControls(self)
+    self:buildUI()
+end
+
+function BookCardsScreen:onCloseWidget()
+    if self[1] then
+        self[1]:free()
+        self[1] = nil
+    end
+end
+
+function BookCardsScreen:onNextPage()
+    local total = math.max(1, math.ceil(#self.books / self.per_page))
+    if self.page < total then
+        self.page = self.page + 1
+        self:buildUI()
+        UIManager:setDirty(self, "ui")
+    end
+    return true
+end
+
+function BookCardsScreen:onPrevPage()
+    if self.page > 1 then
+        self.page = self.page - 1
+        self:buildUI()
+        UIManager:setDirty(self, "ui")
+    end
+    return true
+end
+
+function BookCardsScreen:buildRow(book, row_w, row_h, tier)
+    local meta = Meta.parseBookMeta(book.path, true)
+    local pad_v = Screen:scaleBySize(10)
+    local gap_h = Screen:scaleBySize(14)
+    local cover_w = Screen:scaleBySize(92)
+    local cover_h = row_h - 2 * pad_v
+    local text_w = row_w - cover_w - gap_h
+
+    local title_str = meta.title or book.name:gsub("%.[^%.]+$", "")
+    local cover_widget = makeCoverThumbFromInfo(meta, title_str, cover_w, cover_h)
+    local author_str = meta.authors or ""
+    local specs_str, sub_str, body_str = Meta.formatCardLines(meta, tier)
+
+    local col_items = { align = "left" }
+    table.insert(col_items, TextBoxWidget:new{
+        text = title_str,
+        face = Font:getFace("cfont", 18),
+        bold = true,
+        width = text_w,
+        height = Screen:scaleBySize(26),
+        height_overflow_show_ellipsis = true,
+    })
+    if author_str ~= "" then
+        table.insert(col_items, TextBoxWidget:new{
+            text = author_str,
+            face = Font:getFace("smallinfofont", 14),
+            fgcolor = Blitbuffer.COLOR_GRAY_3,
+            width = text_w,
+            height = Screen:scaleBySize(20),
+            height_overflow_show_ellipsis = true,
+        })
+    end
+    if specs_str ~= "" then
+        table.insert(col_items, VerticalSpan:new{ width = Screen:scaleBySize(5) })
+        table.insert(col_items, TextBoxWidget:new{
+            text = specs_str,
+            face = Font:getFace("smallinfofont", 13),
+            bold = true,
+            width = text_w,
+        })
+    end
+    if sub_str ~= "" then
+        table.insert(col_items, VerticalSpan:new{ width = Screen:scaleBySize(2) })
+        table.insert(col_items, TextBoxWidget:new{
+            text = sub_str,
+            face = Font:getFace("smallinfofont", 13),
+            fgcolor = Blitbuffer.COLOR_GRAY_3,
+            width = text_w,
+        })
+    end
+    if body_str ~= "" then
+        table.insert(col_items, VerticalSpan:new{ width = Screen:scaleBySize(6) })
+        table.insert(col_items, TextBoxWidget:new{
+            text = body_str,
+            face = Font:getFace("smallinfofont", 14),
+            width = text_w,
+            height = math.max(Screen:scaleBySize(44), cover_h - Screen:scaleBySize(98)),
+            height_adjust = true,
+            height_overflow_show_ellipsis = true,
+        })
+    end
+    local col = VerticalGroup:new(col_items)
+
+    local row_content = FrameContainer:new{
+        width = row_w,
+        height = row_h,
+        bordersize = 0,
+        padding_top = pad_v,
+        padding_bottom = pad_v,
+        padding_left = 0,
+        padding_right = 0,
+        background = Blitbuffer.COLOR_WHITE,
+        HorizontalGroup:new{
+            align = "top",
+            cover_widget,
+            HorizontalSpan:new{ width = gap_h },
+            TopContainer:new{
+                dimen = Geom:new{ w = text_w, h = cover_h },
+                LeftContainer:new{
+                    dimen = Geom:new{ w = text_w, h = math.min(cover_h, col:getSize().h) },
+                    col,
+                },
+            },
+        },
+    }
+
+    local btn = InputContainer:new{
+        dimen = Geom:new{ w = row_w, h = row_h },
+        row_content,
+    }
+    btn.ges_events = {
+        TapOpen = {
+            GestureRange:new{
+                ges = "tap",
+                range = function() return btn.dimen end,
+            },
+        },
+        HoldPreview = {
+            GestureRange:new{
+                ges = "hold",
+                range = function() return btn.dimen end,
+            },
+        },
+    }
+    btn.onTapOpen = function()
+        UIManager:close(self)
+        ReaderUI:showReader(book.path)
+    end
+    btn.onHoldPreview = function()
+        local colls = Meta.getCollectionsForBook(book.path)
+        local lines = { title_str }
+        if author_str ~= "" then table.insert(lines, "by " .. author_str) end
+        if specs_str ~= "" then table.insert(lines, "\n" .. specs_str) end
+        if sub_str ~= "" then table.insert(lines, sub_str) end
+        if body_str ~= "" then table.insert(lines, "\n" .. body_str) end
+        table.insert(lines, "\nCollections: " .. (#colls > 0 and table.concat(colls, " · ") or "None"))
+        table.insert(lines, "Status: " .. (meta.is_finished and "Finished" or "Unread / In Progress"))
+
+        local dlg
+        dlg = ButtonDialog:new{
+            title = table.concat(lines, "\n"),
+            buttons = {
+                {
+                    {
+                        text = _("Open Book"),
+                        callback = function()
+                            UIManager:close(dlg)
+                            UIManager:close(self)
+                            ReaderUI:showReader(book.path)
+                        end,
+                    },
+                    {
+                        text = _("Add / Remove Collection"),
+                        callback = function()
+                            UIManager:close(dlg)
+                            self:showCollectionPicker(book.path, title_str)
+                        end,
+                    },
+                },
+                {
+                    {
+                        text = _("Close"),
+                        callback = function() UIManager:close(dlg) end,
+                    },
+                },
+            },
+        }
+        UIManager:show(dlg)
+        return true
+    end
+    return btn
+end
+
+function BookCardsScreen:showCollectionPicker(filepath, title_str)
+    local ok_rc, ReadCollection = pcall(require, "readcollection")
+    if not ok_rc or not ReadCollection then
+        UIManager:show(InfoMessage:new{ text = _("KOReader Collections module unavailable.") })
+        return
+    end
+    local coll_names = {}
+    for name in pairs(ReadCollection.coll or {}) do
+        table.insert(coll_names, name)
+    end
+    table.sort(coll_names, function(a, b)
+        local af, bf = (a:lower() == "favorites"), (b:lower() == "favorites")
+        if af ~= bf then return af end
+        return a:lower() < b:lower()
+    end)
+
+    local picker
+    local btns = {}
+    for idx, cname in ipairs(coll_names) do
+        local name = cname
+        local in_coll = ReadCollection.coll[name] and ReadCollection.coll[name][filepath] ~= nil
+        table.insert(btns, {
+            {
+                text = (in_coll and "✓ " or "+ ") .. name,
+                callback = function()
+                    UIManager:close(picker)
+                    local ok_op, err_op = xpcall(function()
+                        if in_coll then
+                            ReadCollection:removeItem(filepath, name)
+                        else
+                            ReadCollection:addItem(filepath, name)
+                        end
+                        ReadCollection:write({ [name] = true })
+                    end, debug.traceback)
+                    if not ok_op then
+                        UIManager:show(InfoMessage:new{ text = "Collection error:\n" .. tostring(err_op) })
+                        return
+                    end
+                    UIManager:show(InfoMessage:new{
+                        text = in_coll
+                            and string.format(_("Removed from '%s'."), name)
+                            or string.format(_("Added to '%s'."), name),
+                    })
+                end,
+            },
+        })
+    end
+    table.insert(btns, {
+        {
+            text = _("+ New Collection..."),
+            callback = function()
+                UIManager:close(picker)
+                local ndlg
+                ndlg = InputDialog:new{
+                    title = _("New Collection (shared with SimpleUI & Bookshelf)"),
+                    input_hint = _("e.g., Cozy Night Reads"),
+                    buttons = {
+                        {
+                            { text = _("Cancel"), callback = function() UIManager:close(ndlg) end },
+                            {
+                                text = _("Create & Add"),
+                                is_enter_default = true,
+                                callback = function()
+                                    local new_name = (ndlg:getInputText() or ""):match("^%s*(.-)%s*$")
+                                    UIManager:close(ndlg)
+                                    if new_name ~= "" then
+                                        local ok_op, err_op = xpcall(function()
+                                            if not ReadCollection.coll[new_name] then
+                                                ReadCollection:addCollection(new_name)
+                                            end
+                                            ReadCollection:addItem(filepath, new_name)
+                                            ReadCollection:write({ [new_name] = true })
+                                        end, debug.traceback)
+                                        if not ok_op then
+                                            UIManager:show(InfoMessage:new{ text = "Collection error:\n" .. tostring(err_op) })
+                                        else
+                                            UIManager:show(InfoMessage:new{
+                                                text = string.format(_("Added '%s' to '%s'."), title_str, new_name),
+                                            })
+                                        end
+                                    end
+                                end,
+                            },
+                        },
+                    },
+                }
+                UIManager:show(ndlg)
+                ndlg:onShowKeyboard()
+            end,
+        },
+        {
+            text = _("Cancel"),
+            callback = function() UIManager:close(picker) end,
+        },
+    })
+    picker = ButtonDialog:new{
+        title = _("Collections for: ") .. title_str,
+        buttons = btns,
+    }
+    UIManager:show(picker)
+end
+
+function BookCardsScreen:buildUI()
+    if self[1] then
+        self[1]:free()
+        self[1] = nil
+    end
+    local tier = self.tier or resolveActiveTier(Store.getBooksRoot())
+    local sw, sh = Screen:getWidth(), Screen:getHeight()
+    local margin_h = Screen:scaleBySize(18)
+    local margin_v = Screen:scaleBySize(12)
+    local content_w = sw - 2 * margin_h
+    local header_h = Screen:scaleBySize(44)
+    local switcher_h = self.on_switch_mode and Screen:scaleBySize(44) or 0
+    local footer_h = Screen:scaleBySize(48)
+    local total_pages = math.max(1, math.ceil(#self.books / self.per_page))
+    if self.page > total_pages then self.page = total_pages end
+    if self.page < 1 then self.page = 1 end
+
+    local start_idx = (self.page - 1) * self.per_page + 1
+    local end_idx = math.min(#self.books, start_idx + self.per_page - 1)
+
+    local header_items = { align = "center" }
+    if self.on_back then
+        table.insert(header_items, Button:new{
+            text = _("← Back"),
+            bordersize = 0,
+            padding_left = 0,
+            padding_right = Screen:scaleBySize(6),
+            callback = function()
+                UIManager:close(self)
+                self.on_back()
+            end,
+        })
+        table.insert(header_items, HorizontalSpan:new{ width = Screen:scaleBySize(14) })
+    end
+    table.insert(header_items, TextWidget:new{
+        text = self.genre_label .. " (" .. tostring(#self.books) .. ")",
+        face = Font:getFace("cfont", 19),
+        bold = true,
+        max_width = content_w - Screen:scaleBySize(190),
+    })
+    local header = HorizontalGroup:new(header_items)
+
+    local avail_h = sh - header_h - switcher_h - footer_h - 2 * margin_v - Screen:scaleBySize(10)
+    local row_h = math.floor(avail_h / self.per_page)
+
+    local rows = { align = "left" }
+    if #self.books == 0 then
+        table.insert(rows, CenterContainer:new{
+            dimen = Geom:new{ w = content_w, h = avail_h },
+            TextWidget:new{
+                text = Store.isHideFinished() and _("No unread books here.") or _("No books here yet."),
+                face = Font:getFace("smallinfofont", 16),
+                fgcolor = Blitbuffer.COLOR_GRAY_3,
+            },
+        })
+    else
+        for i = start_idx, end_idx do
+            table.insert(rows, self:buildRow(self.books[i], content_w, row_h, tier))
+            if i < end_idx then
+                table.insert(rows, LineWidget:new{
+                    dimen = Geom:new{ w = content_w, h = Screen:scaleBySize(1) },
+                    background = Blitbuffer.COLOR_LIGHT_GRAY,
+                })
+            end
+        end
+    end
+    local rows_group = VerticalGroup:new(rows)
+
+    local footer_items = { align = "center" }
+    table.insert(footer_items, Button:new{
+        text = _("← Prev"),
+        bordersize = 0,
+        enabled = self.page > 1,
+        callback = function() self:onPrevPage() end,
+    })
+    table.insert(footer_items, HorizontalSpan:new{ width = Screen:scaleBySize(14) })
+    table.insert(footer_items, Button:new{
+        text = string.format(_("%d / %d"), self.page, total_pages),
+        bordersize = 0,
+        text_font_size = 15,
+        enabled = total_pages > 1,
+        callback = function()
+            UIManager:show(SpinWidget:new{
+                title_text = _("Go to page"),
+                value = self.page,
+                value_min = 1,
+                value_max = total_pages,
+                ok_text = _("Go"),
+                callback = function(sw)
+                    self.page = sw.value
+                    self:buildUI()
+                    UIManager:setDirty(self, "ui")
+                end,
+            })
+        end,
+    })
+    table.insert(footer_items, HorizontalSpan:new{ width = Screen:scaleBySize(14) })
+    table.insert(footer_items, Button:new{
+        text = _("Next →"),
+        bordersize = 0,
+        enabled = self.page < total_pages,
+        callback = function() self:onNextPage() end,
+    })
+    table.insert(footer_items, HorizontalSpan:new{ width = Screen:scaleBySize(14) })
+    table.insert(footer_items, buildUnreadToggle(function()
+        UIManager:close(self)
+        if self.on_refresh then self.on_refresh() end
+    end))
+    local dbg_btn = buildDebugBadge(tier, function()
+        self.tier = resolveActiveTier(Store.getBooksRoot())
+        self:buildUI()
+        UIManager:setDirty(self, "ui")
+    end)
+    if dbg_btn then
+        table.insert(footer_items, HorizontalSpan:new{ width = Screen:scaleBySize(12) })
+        table.insert(footer_items, dbg_btn)
+    end
+    table.insert(footer_items, HorizontalSpan:new{ width = Screen:scaleBySize(14) })
+    table.insert(footer_items, Button:new{
+        text = _("Close"),
+        bordersize = 0,
+        callback = function() UIManager:close(self) end,
+    })
+    local footer = HorizontalGroup:new(footer_items)
+
+    local root_items = { align = "left" }
+    if self.on_switch_mode then
+        table.insert(root_items, buildModeSwitcher(self.active_mode, tier, content_w, function(mode_id)
+            UIManager:close(self)
+            self.on_switch_mode(mode_id)
+        end))
+        table.insert(root_items, LineWidget:new{ dimen = Geom:new{ w = content_w, h = Screen:scaleBySize(1) }, background = Blitbuffer.COLOR_LIGHT_GRAY })
+    end
+    table.insert(root_items, LeftContainer:new{ dimen = Geom:new{ w = content_w, h = header_h }, header })
+    table.insert(root_items, LineWidget:new{ dimen = Geom:new{ w = content_w, h = Screen:scaleBySize(1) }, background = Blitbuffer.COLOR_LIGHT_GRAY })
+    table.insert(root_items, TopContainer:new{ dimen = Geom:new{ w = content_w, h = avail_h }, rows_group })
+    table.insert(root_items, LineWidget:new{ dimen = Geom:new{ w = content_w, h = Screen:scaleBySize(1) }, background = Blitbuffer.COLOR_LIGHT_GRAY })
+    table.insert(root_items, CenterContainer:new{ dimen = Geom:new{ w = content_w, h = footer_h }, footer })
+
+    self[1] = FrameContainer:new{
+        width = sw,
+        height = sh,
+        background = Blitbuffer.COLOR_WHITE,
+        bordersize = 0,
+        padding_left = margin_h,
+        padding_right = margin_h,
+        padding_top = margin_v,
+        padding_bottom = margin_v,
+        VerticalGroup:new(root_items),
+    }
+end
+
+-- =========================================================================
+-- Screen 1: Modern Borderless 2-Column Category Grid with Cover Strips
+-- =========================================================================
+local GenreGridScreen = InputContainer:extend{
+    title = "",
+    entries = nil,
+    page = 1,
+    per_page = 6,
+    tier = "tier3",
+    on_back = nil,
+    active_mode = "genres",
+    on_switch_mode = nil,
+    on_tier_changed = nil,
+    on_refresh = nil,
+}
+
+function GenreGridScreen:init()
+    self.dimen = Geom:new{ w = Screen:getWidth(), h = Screen:getHeight() }
+    self.per_page = (Screen:getHeight() < Screen:getWidth()) and 4 or 6
+    attachPagingControls(self)
+    self:buildUI()
+end
+
+function GenreGridScreen:onCloseWidget()
+    if self[1] then
+        self[1]:free()
+        self[1] = nil
+    end
+end
+
+function GenreGridScreen:onNextPage()
+    local total = math.max(1, math.ceil(#self.entries / self.per_page))
+    if self.page < total then
+        self.page = self.page + 1
+        self:buildUI()
+        UIManager:setDirty(self, "ui")
+    end
+    return true
+end
+
+function GenreGridScreen:onPrevPage()
+    if self.page > 1 then
+        self.page = self.page - 1
+        self:buildUI()
+        UIManager:setDirty(self, "ui")
+    end
+    return true
+end
+
+function GenreGridScreen:buildGenreTile(entry, tile_w, tile_h)
+    local thumb_gap = Screen:scaleBySize(5)
+    local max_thumbs = math.min(3, #entry.books)
+    local thumb_w = math.floor((tile_w - Screen:scaleBySize(16) - (max_thumbs - 1) * thumb_gap) / 3)
+    local thumb_h = math.floor(tile_h * 0.62)
+
+    local strip_items = { align = "center" }
+    for i = 1, max_thumbs do
+        if i > 1 then
+            table.insert(strip_items, HorizontalSpan:new{ width = thumb_gap })
+        end
+        local b = entry.books[i]
+        table.insert(strip_items, makeCoverThumb(b.path, b.name:gsub("%.[^%.]+$", ""), thumb_w, thumb_h))
+    end
+    local strip = HorizontalGroup:new(strip_items)
+
+    local tile_body = VerticalGroup:new{
+        align = "center",
+        CenterContainer:new{ dimen = Geom:new{ w = tile_w, h = thumb_h }, strip },
+        VerticalSpan:new{ width = Screen:scaleBySize(8) },
+        TextBoxWidget:new{
+            text = entry.label,
+            face = Font:getFace("cfont", 17),
+            bold = true,
+            width = tile_w - Screen:scaleBySize(8),
+            alignment = "center",
+            height = Screen:scaleBySize(24),
+            height_overflow_show_ellipsis = true,
+        },
+        TextBoxWidget:new{
+            text = entry.subtitle,
+            face = Font:getFace("smallinfofont", 13),
+            fgcolor = Blitbuffer.COLOR_GRAY_3,
+            width = tile_w - Screen:scaleBySize(8),
+            alignment = "center",
+        },
+    }
+
+    local tile_frame = FrameContainer:new{
+        width = tile_w,
+        height = tile_h,
+        bordersize = 0,
+        padding = Screen:scaleBySize(6),
+        background = Blitbuffer.COLOR_WHITE,
+        CenterContainer:new{ dimen = Geom:new{ w = tile_w - Screen:scaleBySize(12), h = tile_h - Screen:scaleBySize(12) }, tile_body },
+    }
+
+    local btn = InputContainer:new{
+        dimen = Geom:new{ w = tile_w, h = tile_h },
+        tile_frame,
+    }
+    btn.ges_events = {
+        TapGenre = {
+            GestureRange:new{
+                ges = "tap",
+                range = function() return btn.dimen end,
+            },
+        },
+    }
+    btn.onTapGenre = function()
+        local ok, err = xpcall(function()
+            UIManager:close(self)
+            entry.on_select()
+        end, debug.traceback)
+        if not ok then
+            UIManager:show(InfoMessage:new{ text = "BookGauge error:\n" .. tostring(err) })
+        end
+    end
+    return btn
+end
+
+function GenreGridScreen:buildUI()
+    if self[1] then
+        self[1]:free()
+        self[1] = nil
+    end
+    local tier = self.tier or resolveActiveTier(Store.getBooksRoot())
+    local sw, sh = Screen:getWidth(), Screen:getHeight()
+    local margin_h = Screen:scaleBySize(18)
+    local margin_v = Screen:scaleBySize(12)
+    local content_w = sw - 2 * margin_h
+    local switcher_h = self.on_switch_mode and Screen:scaleBySize(44) or 0
+    local header_h = self.on_back and Screen:scaleBySize(44) or 0
+    local footer_h = Screen:scaleBySize(48)
+    local total_pages = math.max(1, math.ceil(#self.entries / self.per_page))
+    if self.page > total_pages then self.page = total_pages end
+    if self.page < 1 then self.page = 1 end
+
+    local rows_count = math.ceil(self.per_page / 2)
+    local col_gap = Screen:scaleBySize(14)
+    local row_gap = Screen:scaleBySize(8)
+    local tile_w = math.floor((content_w - col_gap) / 2)
+    local avail_h = sh - switcher_h - header_h - footer_h - 2 * margin_v - Screen:scaleBySize(12)
+    local tile_h = math.floor((avail_h - (rows_count - 1) * row_gap) / rows_count)
+
+    local start_idx = (self.page - 1) * self.per_page + 1
+    local end_idx = math.min(#self.entries, start_idx + self.per_page - 1)
+
+    local grid_rows = { align = "left" }
+    local idx = start_idx
+    while idx <= end_idx do
+        local left_tile = self:buildGenreTile(self.entries[idx], tile_w, tile_h)
+        local row_items = { align = "top", left_tile }
+        if idx + 1 <= end_idx then
+            table.insert(row_items, HorizontalSpan:new{ width = col_gap })
+            table.insert(row_items, self:buildGenreTile(self.entries[idx + 1], tile_w, tile_h))
+        end
+        table.insert(grid_rows, HorizontalGroup:new(row_items))
+        if idx + 2 <= end_idx then
+            table.insert(grid_rows, VerticalSpan:new{ width = row_gap })
+        end
+        idx = idx + 2
+    end
+    local grid = VerticalGroup:new(grid_rows)
+
+    local footer_items = { align = "center" }
+    if total_pages > 1 then
+        table.insert(footer_items, Button:new{
+            text = _("← Prev"),
+            bordersize = 0,
+            enabled = self.page > 1,
+            callback = function() self:onPrevPage() end,
+        })
+        table.insert(footer_items, HorizontalSpan:new{ width = Screen:scaleBySize(14) })
+        table.insert(footer_items, Button:new{
+            text = string.format(_("%d / %d"), self.page, total_pages),
+            bordersize = 0,
+            text_font_size = 15,
+            callback = function()
+                UIManager:show(SpinWidget:new{
+                    title_text = _("Go to page"),
+                    value = self.page,
+                    value_min = 1,
+                    value_max = total_pages,
+                    ok_text = _("Go"),
+                    callback = function(sw)
+                        self.page = sw.value
+                        self:buildUI()
+                        UIManager:setDirty(self, "ui")
+                    end,
+                })
+            end,
+        })
+        table.insert(footer_items, HorizontalSpan:new{ width = Screen:scaleBySize(14) })
+        table.insert(footer_items, Button:new{
+            text = _("Next →"),
+            bordersize = 0,
+            enabled = self.page < total_pages,
+            callback = function() self:onNextPage() end,
+        })
+        table.insert(footer_items, HorizontalSpan:new{ width = Screen:scaleBySize(14) })
+    end
+    table.insert(footer_items, buildUnreadToggle(function()
+        UIManager:close(self)
+        if self.on_refresh then self.on_refresh() end
+    end))
+    local dbg_btn = buildDebugBadge(tier, function()
+        UIManager:close(self)
+        if self.on_tier_changed then self.on_tier_changed() end
+    end)
+    if dbg_btn then
+        table.insert(footer_items, HorizontalSpan:new{ width = Screen:scaleBySize(12) })
+        table.insert(footer_items, dbg_btn)
+    end
+    table.insert(footer_items, HorizontalSpan:new{ width = Screen:scaleBySize(14) })
+    table.insert(footer_items, Button:new{
+        text = _("Close"),
+        bordersize = 0,
+        callback = function() UIManager:close(self) end,
+    })
+    local footer = HorizontalGroup:new(footer_items)
+
+    local root_items = { align = "left" }
+    if self.on_switch_mode then
+        table.insert(root_items, buildModeSwitcher(self.active_mode, tier, content_w, function(mode_id)
+            UIManager:close(self)
+            self.on_switch_mode(mode_id)
+        end))
+        table.insert(root_items, LineWidget:new{ dimen = Geom:new{ w = content_w, h = Screen:scaleBySize(1) }, background = Blitbuffer.COLOR_LIGHT_GRAY })
+    end
+    if self.on_back then
+        local header = HorizontalGroup:new{
+            align = "center",
+            Button:new{
+                text = _("← Back"),
+                bordersize = 0,
+                padding_left = 0,
+                padding_right = Screen:scaleBySize(6),
+                callback = function()
+                    UIManager:close(self)
+                    self.on_back()
+                end,
+            },
+            HorizontalSpan:new{ width = Screen:scaleBySize(14) },
+            TextWidget:new{
+                text = self.title,
+                face = Font:getFace("cfont", 19),
+                bold = true,
+                max_width = content_w - Screen:scaleBySize(120),
+            },
+        }
+        table.insert(root_items, LeftContainer:new{ dimen = Geom:new{ w = content_w, h = header_h }, header })
+        table.insert(root_items, LineWidget:new{ dimen = Geom:new{ w = content_w, h = Screen:scaleBySize(1) }, background = Blitbuffer.COLOR_LIGHT_GRAY })
+    end
+    table.insert(root_items, TopContainer:new{ dimen = Geom:new{ w = content_w, h = avail_h }, grid })
+    table.insert(root_items, LineWidget:new{ dimen = Geom:new{ w = content_w, h = Screen:scaleBySize(1) }, background = Blitbuffer.COLOR_LIGHT_GRAY })
+    table.insert(root_items, CenterContainer:new{ dimen = Geom:new{ w = content_w, h = footer_h }, footer })
+
+    self[1] = FrameContainer:new{
+        width = sw,
+        height = sh,
+        background = Blitbuffer.COLOR_WHITE,
+        bordersize = 0,
+        padding_left = margin_h,
+        padding_right = margin_h,
+        padding_top = margin_v,
+        padding_bottom = margin_v,
+        VerticalGroup:new(root_items),
+    }
+end
+
+-- =========================================================================
+-- Plugin Entry Point + In-UI Token Settings + Live Wi-Fi Sync
+-- =========================================================================
+local BookGauge = WidgetContainer:extend{
+    name = "bookgauge",
+}
+
+function BookGauge:init()
+    self.ui.menu:registerToMainMenu(self)
+
+    pcall(function()
+        Dispatcher:registerAction("bookgauge_open", {
+            category = "none",
+            event = "OpenBookGauge",
+            title = _("Book Mood Browser"),
+            general = true,
+        })
+    end)
+
+    pcall(function()
+        local QA = require("sui_quickactions")
+        if QA and QA.register then
+            QA.register({
+                id = "bookgauge_open",
+                label = _("Moods"),
+                is_in_place = true,
+                execute = function()
+                    self:showMode("genres")
+                end,
+            })
+        end
+    end)
+end
+
+function BookGauge:onOpenBookGauge()
+    self:showMode("genres")
+    return true
+end
+
+function BookGauge:promptHardcoverToken()
+    local cur = Store.getSettings():readSetting("hardcover_token") or ""
+    local dlg
+    dlg = InputDialog:new{
+        title = _("Hardcover API Token (Tier 2)"),
+        input = cur,
+        input_hint = _("Paste token from hardcover.app/account/api"),
+        buttons = {
+            {
+                {
+                    text = _("Cancel"),
+                    callback = function() UIManager:close(dlg) end,
+                },
+                {
+                    text = _("Save"),
+                    is_enter_default = true,
+                    callback = function()
+                        Store.setHardcoverToken(dlg:getInputText())
+                        UIManager:close(dlg)
+                        UIManager:show(InfoMessage:new{ text = _("Hardcover token saved.") })
+                    end,
+                },
+            },
+        },
+    }
+    UIManager:show(dlg)
+    dlg:onShowKeyboard()
+end
+
+function BookGauge:promptAIConfig()
+    local s = Store.getSettings()
+    local dlg
+    dlg = MultiInputDialog:new{
+        title = _("AI Provider Settings (Tier 3)"),
+        fields = {
+            {
+                text = s:readSetting("ai_provider") or "gemini",
+                hint = _("Provider: gemini, openai, or ollama"),
+            },
+            {
+                text = s:readSetting("ai_api_key") or "",
+                hint = _("API key"),
+            },
+            {
+                text = s:readSetting("ai_model") or "gemini-2.0-flash",
+                hint = _("Model (optional)"),
+            },
+        },
+        buttons = {
+            {
+                {
+                    text = _("Cancel"),
+                    callback = function() UIManager:close(dlg) end,
+                },
+                {
+                    text = _("Save"),
+                    is_enter_default = true,
+                    callback = function()
+                        local vals = dlg:getFields()
+                        Store.setAIConfig(vals[1], vals[2], vals[3])
+                        UIManager:close(dlg)
+                        UIManager:show(InfoMessage:new{ text = _("AI settings saved.") })
+                    end,
+                },
+            },
+        },
+    }
+    UIManager:show(dlg)
+    dlg:onShowKeyboard()
+end
+
+function BookGauge:syncMetadataOverWifi()
+    local root = Store.getBooksRoot()
+    local books = Meta.getLibraryBooks(root, true)
+    local updated, skipped, failed = 0, 0, 0
+    local last_err = nil
+
+    for _, b in ipairs(books) do
+        local existing = Store.getCachedEnrichment(b.path)
+        if existing and existing.tier == "tier3" then
+            skipped = skipped + 1
+        else
+            local m = Meta.parseBookMeta(b.path, false)
+            local title = m.title or b.name:gsub("%.[^%.]+$", "")
+            local res, err = Enrich.enrichBook(b.path, title, m.authors)
+            if res then
+                updated = updated + 1
+            else
+                failed = failed + 1
+                last_err = err
+            end
+        end
+    end
+
+    Meta.invalidateCache()
+    local msg = string.format(
+        _("Metadata sync complete.\n\nUpdated: %d\nAlready cached: %d\nFailed: %d%s"),
+        updated, skipped, failed,
+        last_err and ("\n\nLast error: " .. tostring(last_err)) or ""
+    )
+    UIManager:show(InfoMessage:new{ text = msg })
+end
+
+function BookGauge:promptCreateCollection()
+    local ok_rc, ReadCollection = pcall(require, "readcollection")
+    if not ok_rc or not ReadCollection then
+        UIManager:show(InfoMessage:new{ text = _("KOReader Collections module unavailable.") })
+        return
+    end
+    local dlg
+    dlg = InputDialog:new{
+        title = _("Create Collection (shared with SimpleUI & Bookshelf)"),
+        input_hint = _("e.g., Cozy Night Reads"),
+        buttons = {
+            {
+                { text = _("Cancel"), callback = function() UIManager:close(dlg) end },
+                {
+                    text = _("Create"),
+                    is_enter_default = true,
+                    callback = function()
+                        local name = (dlg:getInputText() or ""):match("^%s*(.-)%s*$")
+                        UIManager:close(dlg)
+                        if name ~= "" then
+                            if not ReadCollection.coll[name] then
+                                ReadCollection:addCollection(name)
+                                ReadCollection:write()
+                                UIManager:show(InfoMessage:new{ text = string.format(_("Created collection '%s'."), name) })
+                            else
+                                UIManager:show(InfoMessage:new{ text = string.format(_("Collection '%s' already exists."), name) })
+                            end
+                        end
+                    end,
+                },
+            },
+        },
+    }
+    UIManager:show(dlg)
+    dlg:onShowKeyboard()
+end
+
+function BookGauge:promptManageCollections()
+    local ok_rc, ReadCollection = pcall(require, "readcollection")
+    if not ok_rc or not ReadCollection then
+        UIManager:show(InfoMessage:new{ text = _("KOReader Collections module unavailable.") })
+        return
+    end
+    local names = {}
+    for name in pairs(ReadCollection.coll or {}) do table.insert(names, name) end
+    table.sort(names, function(a, b) return a:lower() < b:lower() end)
+
+    local dlg
+    local btns = {}
+    table.insert(btns, {
+        {
+            text = _("+ Create New Collection"),
+            callback = function()
+                UIManager:close(dlg)
+                self:promptCreateCollection()
+            end,
+        },
+    })
+    for idx, cname in ipairs(names) do
+        local name = cname
+        local count = 0
+        for k in pairs(ReadCollection.coll[name] or {}) do count = count + 1 end
+        if name:lower() ~= "favorites" then
+            table.insert(btns, {
+                {
+                    text = string.format(_("Delete '%s' (%d)"), name, count),
+                    callback = function()
+                        UIManager:close(dlg)
+                        UIManager:show(ConfirmBox:new{
+                            text = string.format(_("Delete collection '%s' (%d books)?\nThis also removes it from SimpleUI & Bookshelf."), name, count),
+                            ok_text = _("Delete"),
+                            ok_callback = function()
+                                ReadCollection:removeCollection(name)
+                                ReadCollection:write()
+                                UIManager:show(InfoMessage:new{ text = string.format(_("Deleted collection '%s'."), name) })
+                            end,
+                        })
+                    end,
+                },
+            })
+        end
+    end
+    table.insert(btns, {
+        { text = _("Close"), callback = function() UIManager:close(dlg) end },
+    })
+    dlg = ButtonDialog:new{
+        title = _("Manage Collections (KOReader / SimpleUI / Bookshelf)"),
+        buttons = btns,
+    }
+    UIManager:show(dlg)
+end
+
+function BookGauge:addToMainMenu(menu_items)
+    local function makeTierItem(label, tier_val)
+        return {
+            text = label,
+            checked_func = function() return Store.getDebugTier() == tier_val end,
+            callback = function() Store.setDebugTier(tier_val) end,
+        }
+    end
+
+    local sub_items = {
+        {
+            text = _("Open Book Mood Browser"),
+            callback = function() self:showMode("genres") end,
+        },
+        {
+            text = _("Sync Metadata over Wi-Fi"),
+            callback = function() self:syncMetadataOverWifi() end,
+        },
+        {
+            text = _("Hide Finished Books (Unread Only)"),
+            checked_func = function() return Store.isHideFinished() end,
+            callback = function() Store.setHideFinished(not Store.isHideFinished()) end,
+        },
+        {
+            text = _("Genre Source"),
+            sub_item_table = {
+                {
+                    text = _("Folders (Genre / Sub-Genre folders)"),
+                    checked_func = function() return Store.getGenreSource() == "folders" end,
+                    callback = function() Store.setGenreSource("folders") end,
+                },
+                {
+                    text = _("Book Tags (EPUB / Calibre subjects)"),
+                    checked_func = function() return Store.getGenreSource() == "tags" end,
+                    callback = function() Store.setGenreSource("tags") end,
+                },
+                {
+                    text = _("Collections (SimpleUI / Bookshelf / KOReader)"),
+                    checked_func = function() return Store.getGenreSource() == "collections" end,
+                    callback = function() Store.setGenreSource("collections") end,
+                },
+            },
+        },
+        {
+            text = _("Manage Collections"),
+            callback = function() self:promptManageCollections() end,
+        },
+        {
+            text = _("Configure Tokens (Tier 2 & 3)"),
+            sub_item_table = {
+                {
+                    text = _("Set Hardcover Token (Tier 2)"),
+                    callback = function() self:promptHardcoverToken() end,
+                },
+                {
+                    text = _("Set AI Provider & Key (Tier 3)"),
+                    callback = function() self:promptAIConfig() end,
+                },
+                {
+                    text = _("Detected Credentials Status"),
+                    callback = function()
+                        local _, hc_src = Store.discoverHardcoverToken()
+                        local ai = Store.discoverAIKey()
+                        local eff = resolveActiveTier(Store.getBooksRoot())
+                        local msg = string.format(
+                            "Library Root: %s\nActive Tier: %s\nGenre Source: %s\n\nHardcover Token: %s\nAI API Key: %s",
+                            Store.getBooksRoot(),
+                            TIER_LABELS[eff] or eff,
+                            Store.getGenreSource(),
+                            hc_src and ("Found (" .. hc_src .. ")") or "Not configured",
+                            ai and ("Found (" .. ai.provider .. " via " .. ai.source .. ")") or "Not configured"
+                        )
+                        UIManager:show(InfoMessage:new{ text = msg })
+                    end,
+                },
+            },
+        },
+        {
+            text = _("Rescan Library Cache"),
+            callback = function()
+                Meta.invalidateCache()
+                UIManager:show(InfoMessage:new{ text = _("Library cache cleared. Will refresh on next open.") })
+            end,
+        },
+    }
+    if Store.isDebugMode() then
+        table.insert(sub_items, {
+            text = _("Debug Mode (Show Tier Switcher)"),
+            checked_func = function() return Store.isDebugMode() end,
+            callback = function() Store.setDebugMode(not Store.isDebugMode()) end,
+        })
+        table.insert(sub_items, {
+            text = _("Preview Tier"),
+            sub_item_table = {
+                makeTierItem(_("Auto (Use Highest Available)"), "auto"),
+                makeTierItem(_("Tier 1 — Zero-Setup (EPUB + Open Library)"), "tier1"),
+                makeTierItem(_("Tier 2 — Hardcover Community"), "tier2"),
+                makeTierItem(_("Tier 3 — Full AI Experience"), "tier3"),
+            },
+        })
+    end
+
+    menu_items.bookgauge = {
+        text = _("Book Mood Browser"),
+        sorting_hint = "tools",
+        sub_item_table = sub_items,
+    }
+end
+
+function BookGauge:showGroupedMode(mode_id, title, groups, tier, switch_cb, tier_cb)
+    local entries = {}
+    for _, g in ipairs(groups) do
+        local grp = g
+        table.insert(entries, {
+            label = grp.label,
+            subtitle = string.format("%d %s", #grp.books, #grp.books == 1 and "book" or "books"),
+            books = grp.books,
+            on_select = function()
+                UIManager:show(BookCardsScreen:new{
+                    genre_label = grp.label,
+                    books = grp.books,
+                    tier = tier,
+                    on_back = function() self:showMode(mode_id) end,
+                    on_refresh = function() self:showMode(mode_id) end,
+                })
+            end,
+        })
+    end
+    UIManager:show(GenreGridScreen:new{
+        title = title,
+        entries = entries,
+        tier = tier,
+        active_mode = mode_id,
+        on_switch_mode = switch_cb,
+        on_tier_changed = tier_cb,
+        on_refresh = function() self:showMode(mode_id) end,
+    })
+end
+
+function BookGauge:showMode(mode_id)
+    local ok, err = xpcall(function()
+        local root = Store.getBooksRoot()
+        local tier = resolveActiveTier(root)
+        local switch_cb = function(next_mode) self:showMode(next_mode) end
+        local tier_cb = function() self:showMode("genres") end
+
+        if mode_id == "genres" then
+            local genres = Meta.scanTopGenres(root)
+            local entries = {}
+            for _, g in ipairs(genres) do
+                local genre_obj = g
+                local sub_text = #genre_obj.subgenres > 0
+                    and string.format("%d books · %d sub-genres", #genre_obj.books, #genre_obj.subgenres)
+                    or string.format("%d %s", #genre_obj.books, #genre_obj.books == 1 and "book" or "books")
+                table.insert(entries, {
+                    label = genre_obj.label,
+                    subtitle = sub_text,
+                    books = genre_obj.books,
+                    on_select = function()
+                        if #genre_obj.subgenres > 0 then
+                            self:showSubGenres(genre_obj, tier, switch_cb)
+                        else
+                            UIManager:show(BookCardsScreen:new{
+                                genre_label = genre_obj.label,
+                                books = genre_obj.books,
+                                tier = tier,
+                                on_back = function() self:showMode("genres") end,
+                                on_refresh = function() self:showMode("genres") end,
+                            })
+                        end
+                    end,
+                })
+            end
+            UIManager:show(GenreGridScreen:new{
+                title = _("Genres"),
+                entries = entries,
+                tier = tier,
+                active_mode = "genres",
+                on_switch_mode = switch_cb,
+                on_tier_changed = tier_cb,
+                on_refresh = function() self:showMode("genres") end,
+            })
+        elseif mode_id == "length" then
+            self:showGroupedMode("length", _("By Length"), Meta.groupByLength(Meta.getLibraryBooks(root)), tier, switch_cb, tier_cb)
+        elseif mode_id == "effort" then
+            self:showGroupedMode("effort", _("By Effort to Read"), Meta.groupByEffort(Meta.getLibraryBooks(root)), tier, switch_cb, tier_cb)
+        elseif mode_id == "pace" then
+            self:showGroupedMode("pace", _("By Pace"), Meta.groupByPace(Meta.getLibraryBooks(root)), tier, switch_cb, tier_cb)
+        elseif mode_id == "moods" then
+            self:showGroupedMode("moods", _("By Mood"), Meta.groupByMoodTags(Meta.getLibraryBooks(root)), tier, switch_cb, tier_cb)
+        elseif mode_id == "authors" then
+            self:showGroupedMode("authors", _("By Author"), Meta.groupByAuthor(Meta.getLibraryBooks(root)), tier, switch_cb, tier_cb)
+        elseif mode_id == "reading" then
+            UIManager:show(BookCardsScreen:new{
+                genre_label = _("Currently Reading & Recent"),
+                books = Meta.filterBooks(Store.getHistoryBooks()),
+                tier = tier,
+                active_mode = "reading",
+                on_switch_mode = switch_cb,
+                on_refresh = function() self:showMode("reading") end,
+            })
+        end
+    end, debug.traceback)
+    if not ok then
+        require("logger").err("BookGauge error:", err)
+        local f = io.open(DataStorage:getDataDir() .. "/bookgauge_err.txt", "w")
+        if f then f:write(tostring(err)); f:close() end
+        UIManager:show(InfoMessage:new{ text = "BookGauge error:\n" .. tostring(err) })
+    end
+end
+
+function BookGauge:showSubGenres(genre_obj, tier, switch_cb)
+    local entries = {}
+    for _, sg in ipairs(genre_obj.subgenres) do
+        local sub_obj = sg
+        table.insert(entries, {
+            label = sub_obj.label,
+            subtitle = string.format("%d %s", #sub_obj.books, #sub_obj.books == 1 and "book" or "books"),
+            books = sub_obj.books,
+            on_select = function()
+                UIManager:show(BookCardsScreen:new{
+                    genre_label = sub_obj.full_label,
+                    books = sub_obj.books,
+                    tier = tier,
+                    on_back = function() self:showSubGenres(genre_obj, tier, switch_cb) end,
+                    on_refresh = function() self:showMode("genres") end,
+                })
+            end,
+        })
+    end
+    UIManager:show(GenreGridScreen:new{
+        title = genre_obj.label,
+        entries = entries,
+        tier = tier,
+        active_mode = "genres",
+        on_switch_mode = switch_cb,
+        on_back = function() self:showMode("genres") end,
+        on_tier_changed = function() self:showSubGenres(genre_obj, resolveActiveTier(Store.getBooksRoot()), switch_cb) end,
+        on_refresh = function() self:showMode("genres") end,
+    })
+end
+
+return BookGauge
