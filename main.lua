@@ -1013,6 +1013,9 @@ local BookGauge = WidgetContainer:extend{
 
 function BookGauge:init()
     self.ui.menu:registerToMainMenu(self)
+    _G._bookgauge_open = function()
+        self:showMode("genres")
+    end
 
     pcall(function()
         Dispatcher:registerAction("bookgauge_open", {
