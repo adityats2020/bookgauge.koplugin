@@ -48,32 +48,41 @@ local function getFirstTabLabel()
     return _("Genres")
 end
 
+local DEFAULT_TABS_BY_TIER = {
+    tier1 = { genres = true, length = true, authors = true, reading = true },
+    tier2 = { genres = true, pace = true, moods = true, authors = true, reading = true },
+    tier3 = { genres = true, effort = true, pace = true, authors = true, reading = true },
+}
+
+local function isTabEnabled(tab_id, tier)
+    if tab_id == "genres" then return true end
+    local custom = Store.getVisibleTabs()
+    if custom[tab_id] ~= nil then
+        return custom[tab_id] == true
+    end
+    local defs = DEFAULT_TABS_BY_TIER[tier] or DEFAULT_TABS_BY_TIER.tier3
+    return defs[tab_id] == true
+end
+
 local function getModesForTier(tier)
     local first_label = getFirstTabLabel()
-    if tier == "tier1" then
-        return {
-            { id = "genres",  label = first_label },
-            { id = "length",  label = _("Length") },
-            { id = "authors", label = _("Authors") },
-            { id = "reading", label = _("Reading") },
-        }
-    elseif tier == "tier2" then
-        return {
-            { id = "genres",  label = first_label },
-            { id = "pace",    label = _("Pace") },
-            { id = "moods",   label = _("Moods") },
-            { id = "authors", label = _("Authors") },
-            { id = "reading", label = _("Reading") },
-        }
-    else
-        return {
-            { id = "genres",  label = first_label },
-            { id = "effort",  label = _("Effort") },
-            { id = "pace",    label = _("Pace") },
-            { id = "authors", label = _("Authors") },
-            { id = "reading", label = _("Reading") },
-        }
+    local all_tabs = {
+        { id = "genres",  label = first_label },
+        { id = "series",  label = _("Series") },
+        { id = "effort",  label = _("Effort") },
+        { id = "pace",    label = _("Pace") },
+        { id = "moods",   label = _("Moods") },
+        { id = "length",  label = _("Length") },
+        { id = "authors", label = _("Authors") },
+        { id = "reading", label = _("Reading") },
+    }
+    local modes = {}
+    for idx, t in ipairs(all_tabs) do
+        if isTabEnabled(t.id, tier) then
+            table.insert(modes, t)
+        end
     end
+    return modes
 end
 
 local function resolveActiveTier(root)
@@ -125,9 +134,23 @@ end
 
 local function buildModeSwitcher(active_mode, tier, content_w, on_switch)
     local modes = getModesForTier(tier)
+    local max_inline = (content_w >= Screen:scaleBySize(580)) and 6 or 5
+    local inline_modes = {}
+    local overflow_modes = {}
+    if #modes > max_inline then
+        for i = 1, max_inline - 1 do
+            table.insert(inline_modes, modes[i])
+        end
+        for i = max_inline, #modes do
+            table.insert(overflow_modes, modes[i])
+        end
+    else
+        inline_modes = modes
+    end
+
     local bar_items = { align = "center" }
     local gap = Screen:scaleBySize(10)
-    for i, m in ipairs(modes) do
+    for i, m in ipairs(inline_modes) do
         if i > 1 then
             table.insert(bar_items, HorizontalSpan:new{ width = gap })
         end
@@ -159,6 +182,66 @@ local function buildModeSwitcher(active_mode, tier, content_w, on_switch)
             }
         end
         table.insert(bar_items, btn)
+    end
+
+    if #overflow_modes > 0 then
+        local active_in_overflow = false
+        local active_overflow_label = nil
+        for idx, om in ipairs(overflow_modes) do
+            if om.id == active_mode then
+                active_in_overflow = true
+                active_overflow_label = om.label
+            end
+        end
+        table.insert(bar_items, HorizontalSpan:new{ width = gap })
+        local more_btn = Button:new{
+            text = (active_overflow_label and (active_overflow_label .. " ▾")) or _("More ▾"),
+            bordersize = 0,
+            padding_left = Screen:scaleBySize(6),
+            padding_right = Screen:scaleBySize(6),
+            padding_top = Screen:scaleBySize(6),
+            padding_bottom = Screen:scaleBySize(6),
+            text_font_size = 16,
+            text_font_bold = active_in_overflow,
+            callback = function()
+                local dlg
+                local btns = {}
+                for idx, om in ipairs(overflow_modes) do
+                    local oid = om.id
+                    local olabel = om.label
+                    table.insert(btns, {
+                        {
+                            text = (oid == active_mode and "✓ " or "") .. olabel,
+                            callback = function()
+                                UIManager:close(dlg)
+                                if oid ~= active_mode and on_switch then
+                                    on_switch(oid)
+                                end
+                            end,
+                        },
+                    })
+                end
+                table.insert(btns, {
+                    { text = _("Close"), callback = function() UIManager:close(dlg) end },
+                })
+                dlg = ButtonDialog:new{
+                    title = _("More Views"),
+                    buttons = btns,
+                }
+                UIManager:show(dlg)
+            end,
+        }
+        if active_in_overflow then
+            more_btn = VerticalGroup:new{
+                align = "center",
+                more_btn,
+                LineWidget:new{
+                    dimen = Geom:new{ w = more_btn:getSize().w, h = Screen:scaleBySize(2) },
+                    background = Blitbuffer.COLOR_BLACK,
+                },
+            }
+        end
+        table.insert(bar_items, more_btn)
     end
     return CenterContainer:new{
         dimen = Geom:new{ w = content_w, h = Screen:scaleBySize(42) },
@@ -295,6 +378,12 @@ function BookCardsScreen:buildRow(book, row_w, row_h, tier)
     local title_str = meta.title or book.name:gsub("%.[^%.]+$", "")
     local cover_widget = makeCoverThumbFromInfo(meta, title_str, cover_w, cover_h)
     local author_str = meta.authors or ""
+    local series_badge = Meta.formatSeriesBadge(meta)
+    local author_parts = {}
+    if author_str ~= "" then table.insert(author_parts, author_str) end
+    if series_badge then table.insert(author_parts, "[" .. series_badge .. "]") end
+    if meta.is_finished then table.insert(author_parts, "✓ Read") end
+    local author_line = table.concat(author_parts, "  ·  ")
     local specs_str, sub_str, body_str = Meta.formatCardLines(meta, tier)
 
     local col_items = { align = "left" }
@@ -306,9 +395,9 @@ function BookCardsScreen:buildRow(book, row_w, row_h, tier)
         height = Screen:scaleBySize(26),
         height_overflow_show_ellipsis = true,
     })
-    if author_str ~= "" then
+    if author_line ~= "" then
         table.insert(col_items, TextBoxWidget:new{
-            text = author_str,
+            text = author_line,
             face = Font:getFace("smallinfofont", 14),
             fgcolor = Blitbuffer.COLOR_GRAY_3,
             width = text_w,
@@ -394,8 +483,17 @@ function BookCardsScreen:buildRow(book, row_w, row_h, tier)
     end
     btn.onHoldPreview = function()
         local colls = Meta.getCollectionsForBook(book.path)
+        local series_books = (meta.series and meta.series ~= "")
+            and Meta.getBooksInSeries(Store.getBooksRoot(), meta.series) or {}
         local lines = { title_str }
         if author_str ~= "" then table.insert(lines, "by " .. author_str) end
+        if series_badge then
+            local s_info = "Series: " .. series_badge
+            if #series_books > 1 then
+                s_info = s_info .. string.format(" (%d in library)", #series_books)
+            end
+            table.insert(lines, s_info)
+        end
         if specs_str ~= "" then table.insert(lines, "\n" .. specs_str) end
         if sub_str ~= "" then table.insert(lines, sub_str) end
         if body_str ~= "" then table.insert(lines, "\n" .. body_str) end
@@ -403,33 +501,47 @@ function BookCardsScreen:buildRow(book, row_w, row_h, tier)
         table.insert(lines, "Status: " .. (meta.is_finished and "Finished" or "Unread / In Progress"))
 
         local dlg
+        local row1 = {
+            {
+                text = _("Open Book"),
+                callback = function()
+                    UIManager:close(dlg)
+                    UIManager:close(self)
+                    ReaderUI:showReader(book.path)
+                end,
+            },
+            {
+                text = _("Add / Remove Collection"),
+                callback = function()
+                    UIManager:close(dlg)
+                    self:showCollectionPicker(book.path, title_str)
+                end,
+            },
+        }
+        local row2 = {}
+        if #series_books > 0 then
+            table.insert(row2, {
+                text = string.format(_("View Series (%d)"), #series_books),
+                callback = function()
+                    UIManager:close(dlg)
+                    UIManager:close(self)
+                    UIManager:show(BookCardsScreen:new{
+                        genre_label = meta.series,
+                        books = series_books,
+                        tier = tier,
+                        on_back = self.on_refresh,
+                        on_refresh = self.on_refresh,
+                    })
+                end,
+            })
+        end
+        table.insert(row2, {
+            text = _("Close"),
+            callback = function() UIManager:close(dlg) end,
+        })
         dlg = ButtonDialog:new{
             title = table.concat(lines, "\n"),
-            buttons = {
-                {
-                    {
-                        text = _("Open Book"),
-                        callback = function()
-                            UIManager:close(dlg)
-                            UIManager:close(self)
-                            ReaderUI:showReader(book.path)
-                        end,
-                    },
-                    {
-                        text = _("Add / Remove Collection"),
-                        callback = function()
-                            UIManager:close(dlg)
-                            self:showCollectionPicker(book.path, title_str)
-                        end,
-                    },
-                },
-                {
-                    {
-                        text = _("Close"),
-                        callback = function() UIManager:close(dlg) end,
-                    },
-                },
-            },
+            buttons = { row1, row2 },
         }
         UIManager:show(dlg)
         return true
@@ -1518,6 +1630,39 @@ function BookGauge:addToMainMenu(menu_items)
                 UIManager:show(InfoMessage:new{ text = _("Library cache cleared. Will refresh on next open.") })
             end,
         },
+        {
+            text = _("Customize Tabs"),
+            sub_item_table = (function()
+                local function makeTabToggle(tab_id, label)
+                    return {
+                        text = label,
+                        checked_func = function()
+                            return isTabEnabled(tab_id, resolveActiveTier(Store.getBooksRoot()))
+                        end,
+                        callback = function()
+                            local cur = isTabEnabled(tab_id, resolveActiveTier(Store.getBooksRoot()))
+                            Store.setTabVisible(tab_id, not cur)
+                        end,
+                    }
+                end
+                return {
+                    makeTabToggle("series",  _("Series (Ordered #1, #2, #3)")),
+                    makeTabToggle("effort",  _("Effort to Read (Tier 3)")),
+                    makeTabToggle("pace",    _("Pace (Tier 2 & 3)")),
+                    makeTabToggle("moods",   _("Moods (Tier 2)")),
+                    makeTabToggle("length",  _("Length (Reading Time)")),
+                    makeTabToggle("authors", _("Authors")),
+                    makeTabToggle("reading", _("Currently Reading & Recent")),
+                    {
+                        text = _("Reset Tabs to Tier Defaults"),
+                        callback = function()
+                            Store.resetVisibleTabs()
+                            UIManager:show(InfoMessage:new{ text = _("Tabs reset to tier defaults.") })
+                        end,
+                    },
+                }
+            end)(),
+        },
     }
     if Store.isDebugMode() then
         table.insert(sub_items, {
@@ -1549,7 +1694,7 @@ function BookGauge:showGroupedMode(mode_id, title, groups, tier, switch_cb, tier
         local grp = g
         table.insert(entries, {
             label = grp.label,
-            subtitle = string.format("%d %s", #grp.books, #grp.books == 1 and "book" or "books"),
+            subtitle = grp.subtitle or string.format("%d %s", #grp.books, #grp.books == 1 and "book" or "books"),
             books = grp.books,
             on_select = function()
                 UIManager:show(BookCardsScreen:new{
@@ -1620,6 +1765,8 @@ function BookGauge:showMode(mode_id)
                 on_refresh = function() self:showMode("genres") end,
             })
             self:checkUnsyncedOnOpen(root, pending_sync)
+        elseif mode_id == "series" then
+            self:showGroupedMode("series", _("By Series"), Meta.groupBySeries(Meta.getLibraryBooks(root)), tier, switch_cb, tier_cb)
         elseif mode_id == "length" then
             self:showGroupedMode("length", _("By Length"), Meta.groupByLength(Meta.getLibraryBooks(root)), tier, switch_cb, tier_cb)
         elseif mode_id == "effort" then

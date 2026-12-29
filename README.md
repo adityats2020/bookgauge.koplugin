@@ -30,8 +30,8 @@ A clean, modern **KOReader** plugin (appears in KOReader's menus as **Book Mood 
 ## Features
 
 * **Modern Borderless E-Ink UI:** Clean 2-column cover-strip grids for categories and full-width hairline-separated book rows (3 per page) with zero text clipping or cover-overlay clutter.
-* **Dynamic Categorization:** 1-tap top bar to browse by **Genres** (or **Collections** / **Topics**), **Effort to Read** (`1/5–5/5`), **Pace**, **Authors**, **Length**, or **Currently Reading & Recent**.
-* **Hold-to-Preview & Shared Collections:** Long-press any book row for full details, **Add / Remove Collection** (shared with native KOReader, SimpleUI, and Bookshelf), or **Open Book**. Create or delete collections from **Tools → Book Mood Browser → Manage Collections**.
+* **Dynamic Categorization & Customizable Tabs:** 1-tap top bar to browse by **Genres** (or **Collections** / **Topics**), **Series** (ordered `#1 → #2 → #3`), **Effort to Read** (`1/5–5/5`), **Pace**, **Authors**, **Length**, or **Currently Reading & Recent**. Pick your preferred tabs in **Tools → Book Mood Browser → Customize Tabs**; extra tabs automatically tuck into a **`More ▾`** menu so nothing clips on smaller screens.
+* **Series Badges & Hold-to-Preview:** Every book card shows inline `[Series #N]` and `✓ Read` badges across all 3 tiers. Long-press any book row for full details, **View Series (N)**, **Add / Remove Collection** (shared with native KOReader, SimpleUI, and Bookshelf), or **Open Book**. Create or delete collections from **Tools → Book Mood Browser → Manage Collections**.
 * **Unread Filter & Easy Paging:** Toggle `All` / `Unread ✓` in the footer, tap `Page X / Y` to jump directly to any page, or turn pages with swipes and hardware page buttons.
 * **Smart Automatic & On-Demand Wi-Fi Sync:**
   * When Wi-Fi is already connected, **Auto-Sync New Books (When Online)** silently enriches up to 3 new books per open in the background.

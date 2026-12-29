@@ -141,6 +141,25 @@ function M.setAutoSyncOnline(val)
     M.save()
 end
 
+function M.getVisibleTabs()
+    local t = M.getSettings():readSetting("visible_tabs")
+    return type(t) == "table" and t or {}
+end
+
+function M.setTabVisible(tab_id, enabled)
+    local t = M.getVisibleTabs()
+    local copy = {}
+    for k, v in pairs(t) do copy[k] = v end
+    copy[tab_id] = enabled and true or false
+    M.getSettings():saveSetting("visible_tabs", copy)
+    M.save()
+end
+
+function M.resetVisibleTabs()
+    M.getSettings():saveSetting("visible_tabs", nil)
+    M.save()
+end
+
 function M.setHardcoverToken(token)
     M.getSettings():saveSetting("hardcover_token", (token and token ~= "") and token or nil)
     M.save()

@@ -219,6 +219,14 @@ function M.detectLibraryTierCapabilities(books)
     return has_t3, has_t2
 end
 
+function M.formatSeriesBadge(meta)
+    if not meta or not meta.series or meta.series == "" then return nil end
+    if meta.series_index and tostring(meta.series_index) ~= "" then
+        return meta.series .. " #" .. tostring(meta.series_index)
+    end
+    return meta.series
+end
+
 function M.formatCardLines(meta, tier)
     local themes = meta.themes or {}
     local t3 = {}
@@ -232,10 +240,6 @@ function M.formatCardLines(meta, tier)
         if meta.length_label then table.insert(specs, meta.length_label) end
         if meta.pages then table.insert(specs, tostring(meta.pages) .. "p") end
         if meta.rating then table.insert(specs, string.format("%.1f★", meta.rating)) end
-        if meta.series and meta.series ~= "" then
-            local s_str = meta.series_index and (meta.series .. " #" .. tostring(meta.series_index)) or meta.series
-            table.insert(specs, s_str)
-        end
 
         local topics = {}
         local seen = {}
@@ -594,6 +598,94 @@ function M.groupByAuthor(all_books)
     for _, g in pairs(buckets) do table.insert(groups, g) end
     table.sort(groups, function(a, b) return a.label:lower() < b.label:lower() end)
     return groups
+end
+
+function M.groupBySeries(all_books)
+    local buckets = {}
+    local standalone = {}
+    for _, b in ipairs(all_books) do
+        local m = M.parseBookMeta(b.path, false)
+        local sname = (m.series and m.series ~= "") and m.series:match("^%s*(.-)%s*$") or nil
+        if sname and sname ~= "" then
+            local key = sname:lower()
+            if not buckets[key] then
+                buckets[key] = { label = sname, books = {}, _meta = {} }
+            end
+            table.insert(buckets[key].books, b)
+            buckets[key]._meta[b.path] = {
+                idx = tonumber(m.series_index) or 9999,
+                title = (m.title or b.name or ""):lower(),
+                is_finished = m.is_finished == true,
+            }
+        else
+            table.insert(standalone, b)
+        end
+    end
+
+    local groups = {}
+    for _, g in pairs(buckets) do
+        table.sort(g.books, function(a, b)
+            local ma, mb = g._meta[a.path], g._meta[b.path]
+            if ma.idx ~= mb.idx then return ma.idx < mb.idx end
+            return ma.title < mb.title
+        end)
+        local min_i, max_i, read_cnt = nil, nil, 0
+        for _, b in ipairs(g.books) do
+            local mb = g._meta[b.path]
+            if mb.is_finished then read_cnt = read_cnt + 1 end
+            if mb.idx < 9999 then
+                if not min_i or mb.idx < min_i then min_i = mb.idx end
+                if not max_i or mb.idx > max_i then max_i = mb.idx end
+            end
+        end
+        local parts = { string.format("%d %s", #g.books, #g.books == 1 and "book" or "books") }
+        if min_i and max_i then
+            table.insert(parts, min_i == max_i and ("#" .. tostring(min_i)) or ("#" .. tostring(min_i) .. "–#" .. tostring(max_i)))
+        end
+        if read_cnt > 0 then
+            table.insert(parts, string.format("%d read", read_cnt))
+        end
+        g.subtitle = table.concat(parts, " · ")
+        g._meta = nil
+        table.insert(groups, g)
+    end
+    table.sort(groups, function(a, b)
+        if #a.books ~= #b.books then return #a.books > #b.books end
+        return a.label:lower() < b.label:lower()
+    end)
+    if #standalone > 0 then
+        table.insert(groups, {
+            label = "Standalone Books",
+            books = standalone,
+            subtitle = string.format("%d %s", #standalone, #standalone == 1 and "book" or "books"),
+        })
+    end
+    return groups
+end
+
+function M.getBooksInSeries(root, series_name)
+    if not series_name or series_name == "" then return {} end
+    local target = series_name:match("^%s*(.-)%s*$"):lower()
+    local all_books = M.getLibraryBooks(root)
+    local out = {}
+    local meta_map = {}
+    for _, b in ipairs(all_books) do
+        local m = M.parseBookMeta(b.path, false)
+        local sname = (m.series and m.series ~= "") and m.series:match("^%s*(.-)%s*$"):lower() or nil
+        if sname == target then
+            table.insert(out, b)
+            meta_map[b.path] = {
+                idx = tonumber(m.series_index) or 9999,
+                title = (m.title or b.name or ""):lower(),
+            }
+        end
+    end
+    table.sort(out, function(a, b)
+        local ma, mb = meta_map[a.path], meta_map[b.path]
+        if ma.idx ~= mb.idx then return ma.idx < mb.idx end
+        return ma.title < mb.title
+    end)
+    return out
 end
 
 return M
