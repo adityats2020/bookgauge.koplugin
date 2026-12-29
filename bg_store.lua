@@ -242,6 +242,27 @@ local function nonEmpty(v)
     return (type(v) == "string" and v ~= "") and v or nil
 end
 
+local function pickAssistantProvider(provider_settings)
+    if type(provider_settings) ~= "table" then return nil end
+    local fallback = nil
+    for prov_key, pcfg in pairs(provider_settings) do
+        if type(pcfg) == "table" and pcfg.api_key and pcfg.api_key ~= "" then
+            local handler = (tostring(prov_key):match("^([^_]+)") or tostring(prov_key)):lower()
+            local entry = {
+                provider = handler,
+                api_key = pcfg.api_key,
+                model = nonEmpty(pcfg.model),
+                base_url = nonEmpty(pcfg.base_url),
+            }
+            if pcfg.default == true then
+                return entry
+            end
+            if not fallback then fallback = entry end
+        end
+    end
+    return fallback
+end
+
 function M.discoverAIKey()
     local own = M.getSettings():readSetting("ai_api_key")
     if own and own ~= "" then
@@ -269,32 +290,20 @@ function M.discoverAIKey()
     end
 
     local asst_cfg = safeDofile(data_dir .. "/plugins/assistant.koplugin/configuration.lua")
-    if asst_cfg and type(asst_cfg.provider_settings) == "table" then
-        for prov, pcfg in pairs(asst_cfg.provider_settings) do
-            if type(pcfg) == "table" and pcfg.api_key and pcfg.api_key ~= "" then
-                return {
-                    provider = prov,
-                    api_key = pcfg.api_key,
-                    model = nonEmpty(pcfg.model),
-                    base_url = nonEmpty(pcfg.base_url),
-                    source = "assistant.koplugin",
-                }
-            end
+    if asst_cfg then
+        local picked = pickAssistantProvider(asst_cfg.provider_settings)
+        if picked then
+            picked.source = "assistant.koplugin"
+            return picked
         end
     end
 
     local asst_set = safeDofile(settings_dir .. "/assistant.lua")
-    if asst_set and type(asst_set.provider_settings) == "table" then
-        for prov, pcfg in pairs(asst_set.provider_settings) do
-            if type(pcfg) == "table" and pcfg.api_key and pcfg.api_key ~= "" then
-                return {
-                    provider = prov,
-                    api_key = pcfg.api_key,
-                    model = nonEmpty(pcfg.model),
-                    base_url = nonEmpty(pcfg.base_url),
-                    source = "settings/assistant.lua",
-                }
-            end
+    if asst_set then
+        local picked = pickAssistantProvider(asst_set.provider_settings)
+        if picked then
+            picked.source = "settings/assistant.lua"
+            return picked
         end
     end
 

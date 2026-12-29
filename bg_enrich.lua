@@ -174,71 +174,92 @@ function M.fetchAI(title, author, ai_cfg)
     local resp_text, err
 
     if prov == "gemini" then
-        local model = cfg_model or "gemini-2.0-flash"
-        local url = "https://generativelanguage.googleapis.com/v1beta/models/"
-            .. model .. ":generateContent?key=" .. urlEncode(clean_key)
+        local models_to_try = cfg_model and { cfg_model } or { "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash" }
         local payload = json.encode({
             contents = { { parts = { { text = prompt } } } },
             generationConfig = { responseMimeType = "application/json" },
         })
-        local body
-        body, err = httpRequest(url, "POST", { ["Content-Type"] = "application/json" }, payload)
-        if not body then return nil, err end
-        local ok, parsed = pcall(json.decode, body)
-        if ok and parsed and parsed.candidates and parsed.candidates[1]
-                and parsed.candidates[1].content and parsed.candidates[1].content.parts
-                and parsed.candidates[1].content.parts[1] then
-            resp_text = parsed.candidates[1].content.parts[1].text
+        for _, model in ipairs(models_to_try) do
+            local url = "https://generativelanguage.googleapis.com/v1beta/models/"
+                .. model .. ":generateContent?key=" .. urlEncode(clean_key)
+            local body
+            body, err = httpRequest(url, "POST", { ["Content-Type"] = "application/json" }, payload)
+            if body then
+                local ok, parsed = pcall(json.decode, body)
+                if ok and parsed and parsed.candidates and parsed.candidates[1]
+                        and parsed.candidates[1].content and parsed.candidates[1].content.parts
+                        and parsed.candidates[1].content.parts[1] then
+                    resp_text = parsed.candidates[1].content.parts[1].text
+                    break
+                end
+            elseif not (err and tostring(err):find("HTTP 404")) then
+                return nil, err
+            end
         end
+        if not resp_text and err then return nil, err end
     elseif prov == "anthropic" or prov == "claude" then
         -- Anthropic Claude Messages API
         local url = (type(ai_cfg.base_url) == "string" and ai_cfg.base_url ~= "") and ai_cfg.base_url or "https://api.anthropic.com/v1/messages"
-        local model = cfg_model or "claude-3-5-haiku-latest"
-        local payload = json.encode({
-            model = model,
-            max_tokens = 300,
-            messages = { { role = "user", content = prompt } },
-        })
-        local body
-        body, err = httpRequest(
-            url,
-            "POST",
-            {
-                ["Content-Type"] = "application/json",
-                ["x-api-key"] = clean_key,
-                ["anthropic-version"] = "2023-06-01",
-            },
-            payload
-        )
-        if not body then return nil, err end
-        local ok, parsed = pcall(json.decode, body)
-        if ok and parsed and parsed.content and parsed.content[1] and parsed.content[1].text then
-            resp_text = parsed.content[1].text
+        local models_to_try = cfg_model and { cfg_model } or { "claude-haiku-5-5", "claude-haiku-4-5", "claude-3-5-haiku-latest" }
+        for _, model in ipairs(models_to_try) do
+            local payload = json.encode({
+                model = model,
+                max_tokens = 300,
+                messages = { { role = "user", content = prompt } },
+            })
+            local body
+            body, err = httpRequest(
+                url,
+                "POST",
+                {
+                    ["Content-Type"] = "application/json",
+                    ["x-api-key"] = clean_key,
+                    ["anthropic-version"] = "2023-06-01",
+                },
+                payload
+            )
+            if body then
+                local ok, parsed = pcall(json.decode, body)
+                if ok and parsed and parsed.content and parsed.content[1] and parsed.content[1].text then
+                    resp_text = parsed.content[1].text
+                    break
+                end
+            elseif not (err and tostring(err):find("HTTP 404")) then
+                return nil, err
+            end
         end
+        if not resp_text and err then return nil, err end
     else
         -- OpenAI-compatible endpoint (OpenAI, OpenRouter, Ollama)
         local url = (type(ai_cfg.base_url) == "string" and ai_cfg.base_url ~= "") and ai_cfg.base_url or "https://api.openai.com/v1/chat/completions"
-        local model = cfg_model or "gpt-4o-mini"
-        local payload = json.encode({
-            model = model,
-            messages = { { role = "user", content = prompt } },
-            response_format = { type = "json_object" },
-        })
-        local body
-        body, err = httpRequest(
-            url,
-            "POST",
-            {
-                ["Content-Type"] = "application/json",
-                ["Authorization"] = "Bearer " .. clean_key,
-            },
-            payload
-        )
-        if not body then return nil, err end
-        local ok, parsed = pcall(json.decode, body)
-        if ok and parsed and parsed.choices and parsed.choices[1] and parsed.choices[1].message then
-            resp_text = parsed.choices[1].message.content
+        local models_to_try = cfg_model and { cfg_model } or { "gpt-6-luna", "gpt-4o-mini" }
+        for _, model in ipairs(models_to_try) do
+            local payload = json.encode({
+                model = model,
+                messages = { { role = "user", content = prompt } },
+                response_format = { type = "json_object" },
+            })
+            local body
+            body, err = httpRequest(
+                url,
+                "POST",
+                {
+                    ["Content-Type"] = "application/json",
+                    ["Authorization"] = "Bearer " .. clean_key,
+                },
+                payload
+            )
+            if body then
+                local ok, parsed = pcall(json.decode, body)
+                if ok and parsed and parsed.choices and parsed.choices[1] and parsed.choices[1].message then
+                    resp_text = parsed.choices[1].message.content
+                    break
+                end
+            elseif not (err and tostring(err):find("HTTP 404")) then
+                return nil, err
+            end
         end
+        if not resp_text and err then return nil, err end
     end
 
     if not resp_text then return nil, "Empty AI response" end
@@ -266,6 +287,7 @@ function M.enrichBook(filepath, title, author)
             Store.saveCachedEnrichment(filepath, res)
             return res, nil
         end
+        return nil, "AI (" .. tostring(ai_cfg.provider) .. "): " .. tostring(err)
     end
 
     local hc_tok = Store.discoverHardcoverToken()
@@ -275,6 +297,7 @@ function M.enrichBook(filepath, title, author)
             Store.saveCachedEnrichment(filepath, res)
             return res, nil
         end
+        return nil, "Hardcover: " .. tostring(err)
     end
 
     local res, err = M.fetchOpenLibrary(title, author)

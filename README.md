@@ -109,7 +109,7 @@ Tap **Tools → Book Mood Browser → Configure Tokens (Tier 2 & 3) → Detected
    * **OpenAI:** [**OpenAI Platform — API Keys**](https://platform.openai.com/api-keys)
    * **Anthropic Claude:** [**Anthropic Console — API Keys**](https://console.anthropic.com/settings/keys)
    * **Ollama (local / self-hosted, free):** [**Ollama**](https://ollama.com/) *(set `ai_provider = "ollama"` and `base_url` in `koreader/settings/api_keys.lua`)*
-2. In KOReader, open **Top Menu → Tools → Book Mood Browser → Configure Tokens (Tier 2 & 3) → Set AI Provider & Key (Tier 3)**, enter your provider (`gemini`, `openai`, or `claude`) and key, and leave **Model (optional)** blank to use the provider default (`gemini-2.0-flash`, `gpt-4o-mini`, or `claude-3-5-haiku-latest`).
+2. In KOReader, open **Top Menu → Tools → Book Mood Browser → Configure Tokens (Tier 2 & 3) → Set AI Provider & Key (Tier 3)**, enter your provider (`gemini`, `openai`, or `claude`) and key, and leave **Model (optional)** blank to use the provider default (`gemini-3.8-flash`, `gpt-6-luna`, or `claude-haiku-5-5`, with automatic fallback if a model ID is retired).
 3. Tap **Detected Credentials Status** to confirm `Active Tier: T3: Full AI`, then run **Sync Metadata over Wi-Fi** *(caches `Genre`, `Effort to Read`, `Themes`, and spoiler-free `Mood` locally without modifying EPUB files)*.
 
 ---
