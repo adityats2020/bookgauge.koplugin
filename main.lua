@@ -1090,8 +1090,8 @@ function BookGauge:promptAIConfig()
                 hint = _("API key"),
             },
             {
-                text = s:readSetting("ai_model") or "gemini-2.0-flash",
-                hint = _("Model (optional)"),
+                text = s:readSetting("ai_model") or "",
+                hint = _("Model (optional — leave blank for default)"),
             },
         },
         buttons = {
