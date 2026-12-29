@@ -377,7 +377,7 @@ function BookCardsScreen:buildRow(book, row_w, row_h, tier)
 
     local title_str = meta.title or book.name:gsub("%.[^%.]+$", "")
     local cover_widget = makeCoverThumbFromInfo(meta, title_str, cover_w, cover_h)
-    local author_str = meta.authors or ""
+    local author_str = (meta.authors or ""):gsub("[\r\n]+", ", ")
     local series_badge = Meta.formatSeriesBadge(meta)
     local author_parts = {}
     if author_str ~= "" then table.insert(author_parts, author_str) end
@@ -565,11 +565,13 @@ function BookCardsScreen:showCollectionPicker(filepath, title_str)
         return a:lower() < b:lower()
     end)
 
+    local norm_path = Store.normalizePath(filepath) or filepath
     local picker
     local btns = {}
     for idx, cname in ipairs(coll_names) do
         local name = cname
-        local in_coll = ReadCollection.coll[name] and ReadCollection.coll[name][filepath] ~= nil
+        local coll_tbl = ReadCollection.coll[name]
+        local in_coll = coll_tbl and (coll_tbl[filepath] ~= nil or coll_tbl[norm_path] ~= nil)
         table.insert(btns, {
             {
                 text = (in_coll and "✓ " or "+ ") .. name,
@@ -577,9 +579,12 @@ function BookCardsScreen:showCollectionPicker(filepath, title_str)
                     UIManager:close(picker)
                     local ok_op, err_op = xpcall(function()
                         if in_coll then
-                            ReadCollection:removeItem(filepath, name)
+                            ReadCollection:removeItem(norm_path, name)
+                            if norm_path ~= filepath then
+                                ReadCollection:removeItem(filepath, name)
+                            end
                         else
-                            ReadCollection:addItem(filepath, name)
+                            ReadCollection:addItem(norm_path, name)
                         end
                         ReadCollection:write({ [name] = true })
                     end, debug.traceback)
@@ -769,7 +774,6 @@ function BookCardsScreen:buildUI()
             padding_v = Screen:scaleBySize(4),
             text_font_size = 15,
             callback = function()
-                UIManager:close(self)
                 self.on_sync()
             end,
         })
@@ -1046,7 +1050,6 @@ function GenreGridScreen:buildUI()
             padding_v = Screen:scaleBySize(4),
             text_font_size = 15,
             callback = function()
-                UIManager:close(self)
                 self.on_sync()
             end,
         })
@@ -1232,9 +1235,11 @@ end
 local TIER_RANK = { tier1 = 1, tier2 = 2, tier3 = 3 }
 
 local function getTargetSyncTier()
-    local dbg = Store.getDebugTier()
-    if dbg == "tier1" or dbg == "tier2" or dbg == "tier3" then
-        return dbg
+    if Store.isDebugMode() then
+        local dbg = Store.getDebugTier()
+        if dbg == "tier1" or dbg == "tier2" or dbg == "tier3" then
+            return dbg
+        end
     end
     if Store.discoverAIKey() then return "tier3" end
     if Store.discoverHardcoverToken() then return "tier2" end
@@ -1287,10 +1292,12 @@ function BookGauge:startPassiveSync(pending)
         end
         local b = pending[idx]
         idx = idx + 1
-        local m = Meta.parseBookMeta(b.path, false)
-        local title = m.title or b.name:gsub("%.[^%.]+$", "")
-        local res = Enrich.enrichBook(b.path, title, m.authors)
-        if res then
+        local ok_step, res = pcall(function()
+            local m = Meta.parseBookMeta(b.path, false)
+            local title = m.title or b.name:gsub("%.[^%.]+$", "")
+            return Enrich.enrichBook(b.path, title, m.authors)
+        end)
+        if ok_step and res then
             failed_run = 0
         else
             failed_run = failed_run + 1
@@ -1607,7 +1614,7 @@ function BookGauge:addToMainMenu(menu_items)
                 {
                     text = _("Detected Credentials Status"),
                     callback = function()
-                        local _, hc_src = Store.discoverHardcoverToken()
+                        local unused, hc_src = Store.discoverHardcoverToken()
                         local ai = Store.discoverAIKey()
                         local eff = resolveActiveTier(Store.getBooksRoot())
                         local msg = string.format(
@@ -1690,7 +1697,7 @@ end
 
 function BookGauge:showGroupedMode(mode_id, title, groups, tier, switch_cb, tier_cb)
     local entries = {}
-    for _, g in ipairs(groups) do
+    for idx, g in ipairs(groups) do
         local grp = g
         table.insert(entries, {
             label = grp.label,
@@ -1729,7 +1736,7 @@ function BookGauge:showMode(mode_id)
             local pending_sync = self:getPendingSyncBooks(root)
             local genres = Meta.scanTopGenres(root)
             local entries = {}
-            for _, g in ipairs(genres) do
+            for idx, g in ipairs(genres) do
                 local genre_obj = g
                 local sub_text = #genre_obj.subgenres > 0
                     and string.format("%d books · %d sub-genres", #genre_obj.books, #genre_obj.subgenres)
@@ -1798,7 +1805,7 @@ end
 
 function BookGauge:showSubGenres(genre_obj, tier, switch_cb)
     local entries = {}
-    for _, sg in ipairs(genre_obj.subgenres) do
+    for idx, sg in ipairs(genre_obj.subgenres) do
         local sub_obj = sg
         table.insert(entries, {
             label = sub_obj.label,

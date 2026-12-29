@@ -333,7 +333,7 @@ function M.hasCollections()
     for _, items in pairs(ReadCollection.coll) do
         if type(items) == "table" then
             for fp in pairs(items) do
-                if type(fp) == "string" and lfs.attributes(fp, "mode") == "file" then
+                if type(fp) == "string" and Store.isSupportedBook(fp) and lfs.attributes(fp, "mode") == "file" then
                     return true
                 end
             end

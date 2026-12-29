@@ -85,8 +85,18 @@ function M.isDebugMode()
     return M.getSettings():readSetting("debug_mode") == true
 end
 
+local function trim(v)
+    if type(v) ~= "string" then return nil end
+    local s = v:match("^%s*(.-)%s*$")
+    return (s ~= "") and s or nil
+end
+
 function M.setDebugMode(val)
-    M.getSettings():saveSetting("debug_mode", val and true or false)
+    local enabled = val and true or false
+    M.getSettings():saveSetting("debug_mode", enabled)
+    if not enabled then
+        M.getSettings():saveSetting("debug_tier", "auto")
+    end
     M.save()
 end
 
@@ -161,15 +171,15 @@ function M.resetVisibleTabs()
 end
 
 function M.setHardcoverToken(token)
-    M.getSettings():saveSetting("hardcover_token", (token and token ~= "") and token or nil)
+    M.getSettings():saveSetting("hardcover_token", trim(token))
     M.save()
 end
 
 function M.setAIConfig(provider, api_key, model)
     local s = M.getSettings()
-    s:saveSetting("ai_provider", (provider and provider ~= "") and provider or "gemini")
-    s:saveSetting("ai_api_key", (api_key and api_key ~= "") and api_key or nil)
-    s:saveSetting("ai_model", (model and model ~= "") and model or nil)
+    s:saveSetting("ai_provider", trim(provider) or "gemini")
+    s:saveSetting("ai_api_key", trim(api_key))
+    s:saveSetting("ai_model", trim(model))
     M.save()
 end
 
@@ -331,9 +341,11 @@ end
 
 -- Auto-detects effective tier honestly: only uses Tier 3 if AI key OR enriched Tier 3 metadata exists.
 function M.getEffectiveTier(has_tier3_meta, has_tier2_meta)
-    local dbg = M.getDebugTier()
-    if dbg == "tier1" or dbg == "tier2" or dbg == "tier3" then
-        return dbg
+    if M.isDebugMode() then
+        local dbg = M.getDebugTier()
+        if dbg == "tier1" or dbg == "tier2" or dbg == "tier3" then
+            return dbg
+        end
     end
     if M.discoverAIKey() or has_tier3_meta then return "tier3" end
     if M.discoverHardcoverToken() or has_tier2_meta then return "tier2" end

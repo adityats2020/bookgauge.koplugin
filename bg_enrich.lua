@@ -37,9 +37,12 @@ local function httpRequest(url, method, headers, body)
     end
 
     socketutil:set_timeout(12, 20)
-    local ok, code = http_mod.request(req)
+    local call_ok, ok, code = pcall(http_mod.request, req)
     socketutil:reset_timeout()
 
+    if not call_ok then
+        return nil, tostring(ok)
+    end
     if not ok then
         return nil, tostring(code)
     end
@@ -154,8 +157,18 @@ function M.fetchHardcover(title, author, token)
     }, nil
 end
 
+local function isModelNotFoundErr(err)
+    if not err then return false end
+    local s = tostring(err):lower()
+    if s:find("http 404", 1, true) then return true end
+    if s:find("http 400", 1, true) and (s:find("model", 1, true) and (s:find("not found", 1, true) or s:find("does not exist", 1, true) or s:find("unknown", 1, true) or s:find("deprecated", 1, true))) then
+        return true
+    end
+    return false
+end
+
 function M.fetchAI(title, author, ai_cfg)
-    if not ai_cfg or not ai_cfg.api_key or ai_cfg.api_key == "" then
+    if not ai_cfg or not ai_cfg.api_key or ai_cfg.api_key:match("^%s*$") then
         return nil, "Missing AI API key"
     end
     local prompt = string.format(
@@ -168,9 +181,10 @@ function M.fetchAI(title, author, ai_cfg)
         title or "", author or "Unknown"
     )
 
-    local prov = (ai_cfg.provider or "gemini"):lower()
-    local clean_key = (ai_cfg.api_key or ""):gsub("^Bearer%s+", "")
-    local cfg_model = (type(ai_cfg.model) == "string" and ai_cfg.model ~= "") and ai_cfg.model or nil
+    local prov = ((ai_cfg.provider or "gemini"):match("^%s*(.-)%s*$") or "gemini"):lower()
+    local clean_key = ((ai_cfg.api_key or ""):match("^%s*(.-)%s*$") or ""):gsub("^Bearer%s+", "")
+    local raw_model = type(ai_cfg.model) == "string" and ai_cfg.model:match("^%s*(.-)%s*$") or ""
+    local cfg_model = (raw_model ~= "") and raw_model or nil
     local resp_text, err
 
     if prov == "gemini" then
@@ -192,7 +206,7 @@ function M.fetchAI(title, author, ai_cfg)
                     resp_text = parsed.candidates[1].content.parts[1].text
                     break
                 end
-            elseif not (err and tostring(err):find("HTTP 404")) then
+            elseif not isModelNotFoundErr(err) then
                 return nil, err
             end
         end
@@ -224,7 +238,7 @@ function M.fetchAI(title, author, ai_cfg)
                     resp_text = parsed.content[1].text
                     break
                 end
-            elseif not (err and tostring(err):find("HTTP 404")) then
+            elseif not isModelNotFoundErr(err) then
                 return nil, err
             end
         end
@@ -255,7 +269,7 @@ function M.fetchAI(title, author, ai_cfg)
                     resp_text = parsed.choices[1].message.content
                     break
                 end
-            elseif not (err and tostring(err):find("HTTP 404")) then
+            elseif not isModelNotFoundErr(err) then
                 return nil, err
             end
         end
