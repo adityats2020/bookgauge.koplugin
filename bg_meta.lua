@@ -410,13 +410,59 @@ function M.scanTopGenres(root)
     return genres
 end
 
+local CANONICAL_GENRE_RULES = {
+    { "Fantasy",                   { "fantasy", "discworld", "magic", "wizards", "witches", "dragons", "mythology" } },
+    { "Sci-Fi",                    { "science fiction", "sci%-fi", "space opera", "cyberpunk", "dystopi", "artificial intelligence", "time travel", "robots" } },
+    { "Horror",                    { "horror", "ghost stories", "supernatural fiction", "occult fiction", "haunted" } },
+    { "Mystery & Thriller",        { "mystery", "detective", "thriller", "suspense", "crime fiction", "espionage", "spy stories", "murder" } },
+    { "True Crime",                { "true crime", "serial murder", "criminal investigation", "murderers" } },
+    { "Biography & Memoir",        { "biography", "biographies", "autobiography", "memoir", "personal narratives" } },
+    { "History",                   { "history", "world war", "vietnam war", "cold war", "nazi", "third reich", "nuclear weapons", "shipwreck", "historical" } },
+    { "Business & Tech",           { "silicon valley", "technology", "computer", "software", "business", "startup", "corporate", "internet", "facebook", "minicomputers" } },
+    { "Philosophy & Productivity", { "time management", "productivity", "self%-help", "philosophy", "psychology", "work%-life" } },
+    { "Science & Nature",          { "science", "poison", "forensic", "chemistry", "physics", "mountaineering", "expedition", "nature" } },
+    { "Classics & Literary",       { "classics", "literary fiction", "western", "adventure stories", "family saga" } },
+    { "Non-Fiction",               { "nonfiction", "non%-fiction", "journalism", "politics", "democracy", "fascism", "economics", "sociology" } },
+}
+
+-- Map noisy library-catalog (MARC / Open Library) subjects to a clean canonical genre.
+function M.classifyCanonicalGenre(subjects)
+    if type(subjects) ~= "table" or #subjects == 0 then return nil end
+    local lowered = {}
+    for _, s in ipairs(subjects) do
+        if type(s) == "string" and s ~= "" then
+            table.insert(lowered, s:lower())
+        end
+    end
+    local joined = table.concat(lowered, " | ")
+    for _, rule in ipairs(CANONICAL_GENRE_RULES) do
+        local canonical, patterns = rule[1], rule[2]
+        for _, pat in ipairs(patterns) do
+            if joined:find(pat) then
+                return canonical
+            end
+        end
+    end
+    return nil
+end
+
 function M.scanTagGenres(root)
     local all_books = M.getLibraryBooks(root)
     local buckets = {}
     for _, b in ipairs(all_books) do
         local cached = Store.getCachedEnrichment(b.path)
         local genre, subgenre = nil, nil
-        if cached and type(cached.genres) == "table" and cached.genres[1] and cached.genres[1] ~= "" then
+        if cached and cached.source == "openlibrary" then
+            -- Normalize raw Open Library MARC subjects into clean canonical genres
+            local combined = {}
+            if type(cached.genres) == "table" then
+                for _, s in ipairs(cached.genres) do table.insert(combined, s) end
+            end
+            if type(cached.themes) == "table" then
+                for _, s in ipairs(cached.themes) do table.insert(combined, s) end
+            end
+            genre = M.classifyCanonicalGenre(combined)
+        elseif cached and type(cached.genres) == "table" and cached.genres[1] and cached.genres[1] ~= "" then
             genre = cached.genres[1]
             if cached.genres[2] and cached.genres[2] ~= "" and cached.genres[2]:lower() ~= genre:lower() then
                 subgenre = cached.genres[2]

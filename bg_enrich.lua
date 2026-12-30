@@ -7,6 +7,7 @@ local socket = require("socket")
 local socketutil = require("socketutil")
 
 local Store = require("bg_store")
+local Meta = require("bg_meta")
 
 local M = {}
 
@@ -62,8 +63,9 @@ local function filterOpenLibrarySubjects(subjects)
         if type(s) == "string" and #s >= 3 and #s <= 32 then
             local low = s:lower()
             local skip = low:match("^franchise:") or low:match("^series:") or low:match("^award:")
-                or low:match("^form:") or low:match("^genre:") or low:match("fiction in english")
-                or low:match("american literature") or low:match("english literature")
+                or low:match("^form:") or low:match("^genre:") or low:match("^nyt:")
+                or low:match("fiction in ") or low:match("new york times") or low:match("bestseller")
+                or low:match("award winner") or low:match("american literature") or low:match("english literature")
                 or low == "fiction" or low == "nonfiction" or low == "non-fiction"
                 or s:match("[^\x20-\x7E]") -- skip non-ASCII duplicate translations
             if not skip and not seen[low] then
@@ -93,9 +95,13 @@ function M.fetchOpenLibrary(title, author)
     end
     local doc = data.docs[1]
     local subjects = filterOpenLibrarySubjects(doc.subject)
+    local canonical = Meta.classifyCanonicalGenre(doc.subject)
     local ol_genres = {}
-    if subjects[1] then table.insert(ol_genres, subjects[1]) end
-    if subjects[2] then table.insert(ol_genres, subjects[2]) end
+    if canonical then
+        table.insert(ol_genres, canonical)
+    elseif subjects[1] then
+        table.insert(ol_genres, subjects[1])
+    end
     return {
         tier = "tier1",
         pages = tonumber(doc.number_of_pages_median),
