@@ -200,7 +200,7 @@ function M.fetchAI(title, author, ai_cfg)
     local resp_text, err
 
     if prov == "gemini" then
-        local models_to_try = cfg_model and { cfg_model } or { "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash" }
+        local models_to_try = cfg_model and { cfg_model } or { "gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash" }
         local payload = json.encode({
             contents = { { parts = { { text = prompt } } } },
             generationConfig = { responseMimeType = "application/json" },
@@ -258,7 +258,7 @@ function M.fetchAI(title, author, ai_cfg)
     else
         -- OpenAI-compatible endpoint (OpenAI, OpenRouter, Ollama)
         local url = (type(ai_cfg.base_url) == "string" and ai_cfg.base_url ~= "") and ai_cfg.base_url or "https://api.openai.com/v1/chat/completions"
-        local models_to_try = cfg_model and { cfg_model } or { "gpt-6-luna", "gpt-4o-mini" }
+        local models_to_try = cfg_model and { cfg_model } or { "gpt-5.4-nano", "gpt-5.4-mini", "gpt-4.1-mini", "gpt-4o-mini" }
         for _, model in ipairs(models_to_try) do
             local payload = json.encode({
                 model = model,
