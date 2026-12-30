@@ -88,11 +88,13 @@ You **do not** need to manually organize folders or set up genres to use BookGau
 
 ## Setting Up Tier 2 & Tier 3 (Optional Tokens & Wi-Fi Sync)
 
-### Already Using Hardcover or AI Assistant Plugins? (Zero Re-Entry)
-You **do not** need to re-enter API keys if you already use other KOReader plugins. `bookgauge.koplugin` automatically discovers existing tokens in this order:
-1. **Plugin settings:** `koreader/settings/bookgauge.lua`
-2. **Shared keys file:** `koreader/settings/api_keys.lua` (see [`api_keys.example.lua`](api_keys.example.lua))
-3. **Existing Hardcover plugins:** `plugins/hardcoverapp.koplugin/hardcover_config.lua` or `settings/hardcoversync.lua`
+### Already Using Hardcover, Bookshelf, or AI Assistant Plugins? (Zero Re-Entry)
+> **Why isn't there a single KOReader "API Keys" screen?** KOReader itself has no built-in API key manager, so there is no official core location for tokens. Instead, the KOReader plugin ecosystem uses two de-facto standard plugin configs — plus a single shared `api_keys.lua` file — and **BookGauge automatically discovers all of them** so you don't have to paste keys into every plugin separately.
+
+`bookgauge.koplugin` checks these locations in order:
+1. **Plugin settings:** `koreader/settings/bookgauge.lua` *(only if entered manually in-app)*
+2. **Single shared keys file:** `koreader/settings/api_keys.lua` *(copy from [`api_keys.example.lua`](api_keys.example.lua) — holds both Hardcover + AI keys in one file over USB, no e-ink typing)*
+3. **Existing Hardcover plugins:** `plugins/hardcoverapp.koplugin/hardcover_config.lua` *(the same config reused by **Bookshelf** and **Rebind**)* or `settings/hardcoversync.lua`
 4. **Existing AI Assistant plugin:** `plugins/assistant.koplugin/configuration.lua` or `settings/assistant.lua` *(if multiple AI providers have keys configured there, you can override which one BookGauge uses via **Set AI Provider & Key** or `api_keys.lua`)*
 
 Tap **Tools → Book Mood Browser → Configure Tokens (Tier 2 & 3) → Detected Credentials Status** to verify your keys and `Library Root`, then run **Sync Metadata over Wi-Fi**.
@@ -100,17 +102,17 @@ Tap **Tools → Book Mood Browser → Configure Tokens (Tier 2 & 3) → Detected
 ### Manual Setup: Tier 2 (Hardcover Community — Free)
 1. Create or sign in to a free account at [**Hardcover.app**](https://hardcover.app/).
 2. Open [**Hardcover API Settings**](https://hardcover.app/account/api) and copy your personal API token.
-3. In KOReader, open **Top Menu → Tools → Book Mood Browser → Configure Tokens (Tier 2 & 3) → Set Hardcover Token (Tier 2)** and paste your token.
+3. In KOReader, open **Top Menu → Tools → Book Mood Browser → Configure Tokens (Tier 2 & 3) → Set Hardcover Token (Tier 2)** and paste your token *(or put it in `koreader/settings/api_keys.lua`)*.
 4. Run **Sync Metadata over Wi-Fi** to fetch community-voted **Pace** and **Mood** tags.
 
 ### Manual Setup: Tier 3 (Full AI Experience — Bring Your Own API Key)
 1. Get an API key from your preferred provider:
-   * **Google Gemini (free tier available):** [**Google AI Studio — Get API Key**](https://aistudio.google.com/app/apikey)
-   * **OpenAI:** [**OpenAI Platform — API Keys**](https://platform.openai.com/api-keys)
-   * **Anthropic Claude:** [**Anthropic Console — API Keys**](https://console.anthropic.com/settings/keys)
+   * **Google Gemini (free API tier available — recommended):** [**Google AI Studio — Get API Key**](https://aistudio.google.com/app/apikey)
+   * **OpenAI:** [**OpenAI Platform — API Keys**](https://platform.openai.com/api-keys) *(requires API billing credits, separate from ChatGPT Plus)*
+   * **Anthropic Claude:** [**Anthropic Console — API Keys**](https://console.anthropic.com/settings/keys) *(requires API billing credits, separate from Claude.ai Pro/Max)*
    * **Ollama (local / self-hosted, free):** [**Ollama**](https://ollama.com/) *(set `ai_provider = "ollama"` and `base_url` in `koreader/settings/api_keys.lua`)*
-2. In KOReader, open **Top Menu → Tools → Book Mood Browser → Configure Tokens (Tier 2 & 3) → Set AI Provider & Key (Tier 3)**, enter your provider (`gemini`, `openai`, or `claude`) and key, and leave **Model (optional)** blank to use the provider default (`gemini-3.8-flash`, `gpt-6-luna`, or `claude-haiku-5-5`, with automatic fallback if a model ID is retired).
-3. Tap **Detected Credentials Status** to confirm `Active Tier: T3: Full AI`, then run **Sync Metadata over Wi-Fi** *(caches `Genre`, `Effort to Read`, `Themes`, and spoiler-free `Mood` locally without modifying EPUB files)*.
+2. In KOReader, open **Top Menu → Tools → Book Mood Browser → Configure Tokens (Tier 2 & 3) → Set AI Provider & Key (Tier 3)**, enter your provider (`gemini`, `openai`, or `claude`) and key, and leave **Model (optional)** blank to use the provider default (`gemini-4-hydrogen`, `gpt-5.4-nano`, or `claude-haiku-5-5`, with automatic fallback if a model ID is retired).
+3. Tap **Detected Credentials Status** to confirm `Active Tier: T3: Full AI`, then run **Sync Metadata over Wi-Fi** *(caches `Genre`, `Sub-Genre`, `Effort to Read`, `Themes`, and spoiler-free `Mood` locally without modifying EPUB files)*.
 
 ---
 
