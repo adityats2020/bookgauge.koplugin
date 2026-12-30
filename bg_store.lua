@@ -254,13 +254,14 @@ function M.discoverHardcoverToken()
     end
 
     local hc_app = safeDofile(data_dir .. "/plugins/hardcoverapp.koplugin/hardcover_config.lua")
-    if hc_app and hc_app.token and hc_app.token ~= "" then
-        return hc_app.token, "hardcoverapp.koplugin"
+    if hc_app and (hc_app.token or hc_app.api_token or hc_app.api_key) then
+        local tok = hc_app.token or hc_app.api_token or hc_app.api_key
+        if tok ~= "" then return tok, "hardcoverapp.koplugin" end
     end
 
     local hc_sync = safeDofile(settings_dir .. "/hardcoversync.lua")
-    if hc_sync and (hc_sync.api_token or hc_sync.token) then
-        local tok = hc_sync.api_token or hc_sync.token
+    if hc_sync and (hc_sync.api_token or hc_sync.token or hc_sync.api_key) then
+        local tok = hc_sync.api_token or hc_sync.token or hc_sync.api_key
         if tok ~= "" then return tok, "hardcoversync.lua" end
     end
 
