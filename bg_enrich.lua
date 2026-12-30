@@ -200,7 +200,7 @@ function M.fetchAI(title, author, ai_cfg)
     local resp_text, err
 
     if prov == "gemini" then
-        local models_to_try = cfg_model and { cfg_model } or { "gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-flash-latest" }
+        local models_to_try = cfg_model and { cfg_model } or { "gemini-4-hydrogen", "gemini-flash-lite-latest", "gemini-3.5-flash-lite" }
         local payload = json.encode({
             contents = { { parts = { { text = prompt } } } },
             generationConfig = { responseMimeType = "application/json" },
@@ -294,10 +294,12 @@ function M.fetchAI(title, author, ai_cfg)
     if not ok or type(meta) ~= "table" then return nil, "Invalid AI JSON" end
 
     local genres_out = {}
-    if type(meta.genre) == "string" and meta.genre ~= "" then
-        table.insert(genres_out, meta.genre)
-        if type(meta.subgenre) == "string" and meta.subgenre ~= "" and meta.subgenre:lower() ~= meta.genre:lower() then
-            table.insert(genres_out, meta.subgenre)
+    local g_val = type(meta.genre) == "table" and meta.genre[1] or meta.genre
+    local sg_val = type(meta.subgenre) == "table" and meta.subgenre[1] or meta.subgenre
+    if type(g_val) == "string" and g_val ~= "" then
+        table.insert(genres_out, g_val)
+        if type(sg_val) == "string" and sg_val ~= "" and sg_val:lower() ~= g_val:lower() then
+            table.insert(genres_out, sg_val)
         end
     end
 
