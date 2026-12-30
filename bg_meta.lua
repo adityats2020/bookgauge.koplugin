@@ -271,8 +271,18 @@ function M.formatCardLines(meta, tier)
         local specs = {}
         if meta.pacing then table.insert(specs, meta.pacing) end
         if meta.effort then table.insert(specs, "Effort to Read: " .. meta.effort) end
-        if meta.pages then table.insert(specs, tostring(meta.pages) .. "p") end
-        return table.concat(specs, "  ·  "), table.concat(t3, " · "), meta.mood or ""
+        if not meta.pacing and not meta.effort then
+            if meta.length_label then table.insert(specs, meta.length_label) end
+            if meta.pages then table.insert(specs, tostring(meta.pages) .. "p") end
+            if meta.rating then table.insert(specs, string.format("%.1f★", meta.rating)) end
+        elseif meta.pages then
+            table.insert(specs, tostring(meta.pages) .. "p")
+        end
+        local body = meta.mood or ""
+        if body == "" and not meta.pacing and not meta.effort then
+            body = "Basic metadata only — configure Hardcover or an AI key & sync over Wi-Fi for Pace, Effort & Mood."
+        end
+        return table.concat(specs, "  ·  "), table.concat(t3, " · "), body
     end
 end
 
