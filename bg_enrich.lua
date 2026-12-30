@@ -200,7 +200,7 @@ function M.fetchAI(title, author, ai_cfg)
     local resp_text, err
 
     if prov == "gemini" then
-        local models_to_try = cfg_model and { cfg_model } or { "gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash" }
+        local models_to_try = cfg_model and { cfg_model } or { "gemini-flash-latest", "gemini-3.8-flash", "gemini-3.5-flash-lite" }
         local payload = json.encode({
             contents = { { parts = { { text = prompt } } } },
             generationConfig = { responseMimeType = "application/json" },
