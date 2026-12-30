@@ -37,7 +37,7 @@ local function httpRequest(url, method, headers, body)
         req.headers["Content-Length"] = tostring(#body)
     end
 
-    socketutil:set_timeout(12, 20)
+    socketutil:set_timeout(20, 30)
     local call_ok, ok, code = pcall(http_mod.request, req)
     socketutil:reset_timeout()
 
@@ -200,7 +200,7 @@ function M.fetchAI(title, author, ai_cfg)
     local resp_text, err
 
     if prov == "gemini" then
-        local models_to_try = cfg_model and { cfg_model } or { "gemini-flash-latest", "gemini-3.8-flash", "gemini-3.5-flash-lite" }
+        local models_to_try = cfg_model and { cfg_model } or { "gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-flash-latest" }
         local payload = json.encode({
             contents = { { parts = { { text = prompt } } } },
             generationConfig = { responseMimeType = "application/json" },
