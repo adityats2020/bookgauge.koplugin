@@ -79,10 +79,10 @@ A clean, modern **KOReader** plugin (appears in KOReader's menus as **Book Mood 
 
 ## Grouping Your Library (`Genre Source`)
 
-You **do not** need to manually organize folders to use BookGauge. Choose how your first tab is grouped under **Tools → Book Mood Browser → Genre Source**:
-* **Folders** *(default)*: Uses your existing `Genre/` (and optional `Genre/Sub-Genre/`) folders if you already sort files that way. If your books are in one flat folder with no subfolders, BookGauge **automatically falls back to Book Tags** so you still get genre tiles instead of a single flat list.
-* **Book Tags** *(automatic — zero folder setup)*: Automatically groups books using genres fetched by **Sync Metadata over Wi-Fi** (Open Library, Hardcover, or AI) and your EPUBs' built-in subject/Calibre tags. Recommended if you use Calibre's default `Author/Book.epub` folders.
-* **Collections**: Uses your existing KOReader / SimpleUI / Bookshelf collections as the first tab (**Collections**). Falls back to **Genres** automatically if all collections are empty.
+You **do not** need to manually organize folders or set up genres to use BookGauge. By default, BookGauge automatically builds **Genres & Sub-Genres** for every tier:
+* **Automatic — Book Tags & Synced Genres** *(default — zero setup)*: Builds Genres (and Sub-Genres automatically when a genre has ≥6 books) from your active tier's data: EPUB/Calibre subject tags & BISAC paths (Tier 1), Hardcover community genres (Tier 2), or AI-classified `genre` + `subgenre` (Tier 3). Works out of the box on flat folders and Calibre `Author/Book` libraries.
+* **Folders** *(optional)*: Mirrors your existing `Genre/Sub-Genre/` folder tree if you already organize files that way.
+* **Collections** *(optional)*: Uses your existing KOReader / SimpleUI / Bookshelf collections (`ReadCollection`) as the first tab (**Collections**). Falls back to **Genres** automatically if all collections are empty.
 
 ---
 

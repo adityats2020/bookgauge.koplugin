@@ -415,29 +415,87 @@ function M.scanTagGenres(root)
     local buckets = {}
     for _, b in ipairs(all_books) do
         local cached = Store.getCachedEnrichment(b.path)
-        local tag = cached and type(cached.genres) == "table" and cached.genres[1] or nil
-        if not tag or tag == "" then
+        local genre, subgenre = nil, nil
+        if cached and type(cached.genres) == "table" and cached.genres[1] and cached.genres[1] ~= "" then
+            genre = cached.genres[1]
+            if cached.genres[2] and cached.genres[2] ~= "" and cached.genres[2]:lower() ~= genre:lower() then
+                subgenre = cached.genres[2]
+            end
+        elseif cached and type(cached.themes) == "table" and cached.themes[1] and cached.themes[1] ~= "" then
+            genre = cached.themes[1]
+            if cached.themes[2] and cached.themes[2] ~= "" and cached.themes[2]:lower() ~= genre:lower() then
+                subgenre = cached.themes[2]
+            end
+        end
+        if not genre then
             local m = M.parseBookMeta(b.path, false)
             local themes = m.themes or {}
-            tag = themes[4] or themes[1] or "Uncategorized"
+            genre = themes[4] or themes[1] or "Uncategorized"
+            if themes[5] and themes[5] ~= "" and themes[5]:lower() ~= genre:lower() then
+                subgenre = themes[5]
+            end
         end
-        -- Normalize BISAC paths like "FICTION / Fantasy / Epic" -> "Fantasy"
-        if tag:find("/") then
+        -- Normalize BISAC paths like "FICTION / Fantasy / Epic" -> genre="Fantasy", subgenre="Epic"
+        if genre:find("/") then
             local parts = {}
-            for seg in tag:gmatch("[^/]+") do
+            for seg in genre:gmatch("[^/]+") do
                 table.insert(parts, seg:match("^%s*(.-)%s*$"))
             end
-            tag = parts[2] or parts[1] or tag
+            genre = parts[2] or parts[1] or genre
+            if (not subgenre) and parts[3] and parts[3] ~= "" and parts[3]:lower() ~= genre:lower() then
+                subgenre = parts[3]
+            end
         end
-        if not buckets[tag] then
-            buckets[tag] = { label = tag, books = {}, subgenres = {} }
+        if not buckets[genre] then
+            buckets[genre] = { label = genre, books = {}, subgenres = {}, _sub_map = {} }
         end
-        table.insert(buckets[tag].books, b)
+        table.insert(buckets[genre].books, b)
+        local sg_key = (subgenre and subgenre ~= "") and subgenre or "__none__"
+        if not buckets[genre]._sub_map[sg_key] then
+            buckets[genre]._sub_map[sg_key] = {}
+        end
+        table.insert(buckets[genre]._sub_map[sg_key], b)
     end
+
     local genres = {}
-    for _, g in pairs(buckets) do table.insert(genres, g) end
-    -- Put largest genres/tags first so 1-book stray tags don't bury main genres on Page 1
+    for _, g in pairs(buckets) do
+        -- Build automatic Sub-Genres only when a genre has >= 6 books and >= 2 real sub-genres (each >= 2 books)
+        if #g.books >= 6 then
+            local real_subs = {}
+            local other_books = {}
+            for sg_name, sg_books in pairs(g._sub_map) do
+                if sg_name ~= "__none__" and #sg_books >= 2 then
+                    table.insert(real_subs, {
+                        label = sg_name,
+                        full_label = g.label .. " · " .. sg_name,
+                        books = sg_books,
+                    })
+                else
+                    for _, ob in ipairs(sg_books) do
+                        table.insert(other_books, ob)
+                    end
+                end
+            end
+            if #real_subs >= 2 then
+                table.sort(real_subs, function(a, b) return a.label:lower() < b.label:lower() end)
+                if #other_books > 0 then
+                    table.insert(real_subs, {
+                        label = "General",
+                        full_label = g.label .. " · General",
+                        books = other_books,
+                    })
+                end
+                g.subgenres = real_subs
+            end
+        end
+        g._sub_map = nil
+        table.insert(genres, g)
+    end
+    -- Put largest real genres first, and pin "Uncategorized" to the end
     table.sort(genres, function(a, b)
+        local au = (a.label == "Uncategorized")
+        local bu = (b.label == "Uncategorized")
+        if au ~= bu then return not au end
         if #a.books ~= #b.books then return #a.books > #b.books end
         return a.label:lower() < b.label:lower()
     end)

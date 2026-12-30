@@ -123,9 +123,9 @@ function M.cycleDebugTier()
     return next_tier
 end
 
--- "folders" (default) | "tags"
+-- "tags" (default, automatic) | "folders" | "collections"
 function M.getGenreSource()
-    return M.getSettings():readSetting("genre_source") or "folders"
+    return M.getSettings():readSetting("genre_source") or "tags"
 end
 
 function M.setGenreSource(src)

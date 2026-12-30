@@ -92,11 +92,16 @@ function M.fetchOpenLibrary(title, author)
         return nil, "No Open Library match"
     end
     local doc = data.docs[1]
+    local subjects = filterOpenLibrarySubjects(doc.subject)
+    local ol_genres = {}
+    if subjects[1] then table.insert(ol_genres, subjects[1]) end
+    if subjects[2] then table.insert(ol_genres, subjects[2]) end
     return {
         tier = "tier1",
         pages = tonumber(doc.number_of_pages_median),
         rating = tonumber(doc.ratings_average),
-        themes = filterOpenLibrarySubjects(doc.subject),
+        themes = subjects,
+        genres = ol_genres,
         source = "openlibrary",
     }, nil
 end
@@ -174,6 +179,7 @@ function M.fetchAI(title, author, ai_cfg)
     local prompt = string.format(
         'For the book "%s" by %s, return ONLY valid JSON with keys: '
         .. '"genre" (1 broad genre like "Sci-Fi", "Fantasy", "Mystery & Thriller", "Non-Fiction", "History", "Classics & Literary"), '
+        .. '"subgenre" (1 concise sub-genre like "Space Opera", "Tech & Silicon Valley", "Cozy Fantasy", or null), '
         .. '"pace" (one of "Fast Pace", "Medium-Fast Pace", "Steady Pace", "Slow-Burn"), '
         .. '"effort" (format "X/5 (Short Reason)", 1=easiest 5=hardest, e.g. "2/5 (Easy Page-Turner)" or "4/5 (Long & Heavy)"), '
         .. '"themes" (array of 3 concise vibe tags), '
@@ -281,9 +287,17 @@ function M.fetchAI(title, author, ai_cfg)
     local ok, meta = pcall(json.decode, json_blob)
     if not ok or type(meta) ~= "table" then return nil, "Invalid AI JSON" end
 
+    local genres_out = {}
+    if type(meta.genre) == "string" and meta.genre ~= "" then
+        table.insert(genres_out, meta.genre)
+        if type(meta.subgenre) == "string" and meta.subgenre ~= "" and meta.subgenre:lower() ~= meta.genre:lower() then
+            table.insert(genres_out, meta.subgenre)
+        end
+    end
+
     return {
         tier = "tier3",
-        genres = (type(meta.genre) == "string" and meta.genre ~= "") and { meta.genre } or {},
+        genres = genres_out,
         pacing = meta.pace,
         effort = meta.effort,
         themes = type(meta.themes) == "table" and meta.themes or {},

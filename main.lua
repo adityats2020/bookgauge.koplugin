@@ -44,7 +44,6 @@ local TIER_LABELS = {
 local function getFirstTabLabel()
     local src = Meta.getEffectiveGenreSource()
     if src == "collections" then return _("Collections") end
-    if src == "tags" then return _("Topics") end
     return _("Genres")
 end
 
@@ -1320,12 +1319,12 @@ function BookGauge:checkUnsyncedOnOpen(root, pending)
         if Store.isAutoSyncOnline() then
             self:startPassiveSync(pending)
         end
-    elseif not self._sync_prompted_this_session then
-        self._sync_prompted_this_session = true
+    elseif #pending > (self._last_prompted_pending_count or 0) then
+        self._last_prompted_pending_count = #pending
         UIManager:scheduleIn(0.2, function()
             UIManager:show(ConfirmBox:new{
                 text = string.format(
-                    _("%d book(s) don't have synced Mood/Pace metadata yet.\n\nEnable Wi-Fi and sync now?"),
+                    _("%d book(s) don't have synced Genre, Mood & Pace metadata yet.\n\nEnable Wi-Fi and sync now?"),
                     #pending
                 ),
                 cancel_text = _("Not Now"),
@@ -1580,14 +1579,14 @@ function BookGauge:addToMainMenu(menu_items)
             text = _("Genre Source"),
             sub_item_table = {
                 {
+                    text = _("Automatic (Book Tags & Synced Genres)"),
+                    checked_func = function() return Store.getGenreSource() == "tags" end,
+                    callback = function() Store.setGenreSource("tags") end,
+                },
+                {
                     text = _("Folders (Genre / Sub-Genre folders)"),
                     checked_func = function() return Store.getGenreSource() == "folders" end,
                     callback = function() Store.setGenreSource("folders") end,
-                },
-                {
-                    text = _("Book Tags (EPUB / Calibre subjects)"),
-                    checked_func = function() return Store.getGenreSource() == "tags" end,
-                    callback = function() Store.setGenreSource("tags") end,
                 },
                 {
                     text = _("Collections (SimpleUI / Bookshelf / KOReader)"),
