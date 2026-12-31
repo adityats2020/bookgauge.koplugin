@@ -26,6 +26,17 @@ jobs:
             luajit -bl "$f" > /dev/null
           done
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: pip install pytest lupa
+
+      - name: Run test suite
+        run: pytest tests/ -q
+
   release:
     needs: validate
     runs-on: ubuntu-latest

@@ -1,4 +1,6 @@
 # Local secrets & device settings
+.env.test
+.env*
 api_keys.lua
 bookgauge.lua
 hardcover_config.lua
@@ -9,6 +11,8 @@ configuration.lua
 # Build & test artifacts
 *.zip
 test_artifacts/
+ux_test_screenshots/
+.pytest_cache/
 __pycache__/
 *.pyc
 

@@ -25,3 +25,14 @@ jobs:
             echo "Checking $f"
             luajit -bl "$f" > /dev/null
           done
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: pip install pytest lupa
+
+      - name: Run LuaJIT runtime, contract, layout & 1000-book scale tests
+        run: pytest tests/ -q

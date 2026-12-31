@@ -3,5 +3,5 @@ return {
     name = "bookgauge",
     fullname = _("Book Mood Browser"),
     description = _("Browse books by genre/sub-genre with full multi-line Mood, Pacing, Effort to Read, and Theme cards."),
-    version = "0.2.0",
+    version = "0.3.0",
 }
