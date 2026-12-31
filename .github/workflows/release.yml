@@ -43,7 +43,7 @@ jobs:
           zip -r ../bookgauge.koplugin.zip bookgauge.koplugin
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@da05d5525700afa572e71169828dca2438597148 # v2.2.2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: bookgauge.koplugin.zip
           generate_release_notes: true
