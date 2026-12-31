@@ -213,12 +213,18 @@ function M.getBookInfo(filepath, get_cover)
     local ok_bim, BookInfoManager = pcall(require, "bookinfomanager")
     if not ok_bim or not BookInfoManager then return nil end
 
-    local info = BookInfoManager:getBookInfo(filepath, get_cover and true or false)
+    local canon = Store.normalizePath(filepath) or filepath
+    local want_cov = get_cover and true or false
+    local info = BookInfoManager:getBookInfo(canon, want_cov)
+    if (not info or not info.cover_fetched) and canon ~= filepath then
+        local alt = BookInfoManager:getBookInfo(filepath, want_cov)
+        if alt and alt.cover_fetched then info = alt end
+    end
     -- Only trigger synchronous EPUB unzip + cover decode when a cover is actually being rendered
     -- and synchronous extraction is not deferred (e.g. during background library prep).
     if get_cover and not _defer_sync_extract and (not info or not info.cover_fetched) then
-        pcall(function() BookInfoManager:extractBookInfo(filepath, COVER_SPECS) end)
-        info = BookInfoManager:getBookInfo(filepath, true)
+        pcall(function() BookInfoManager:extractBookInfo(canon, COVER_SPECS) end)
+        info = BookInfoManager:getBookInfo(canon, true)
     end
     return info
 end
@@ -229,7 +235,11 @@ function M.getUnindexedBooks(root)
     local all = M.getLibraryBooks(root)
     local missing = {}
     for _, b in ipairs(all) do
-        local info = BookInfoManager:getBookInfo(b.path, false)
+        local canon = Store.normalizePath(b.path) or b.path
+        local info = BookInfoManager:getBookInfo(canon, false)
+        if (not info or not info.cover_fetched) and canon ~= b.path then
+            info = BookInfoManager:getBookInfo(b.path, false)
+        end
         if not info or not info.cover_fetched then
             table.insert(missing, b)
         end
@@ -240,8 +250,9 @@ end
 function M.indexSingleBook(filepath)
     local ok_bim, BookInfoManager = pcall(require, "bookinfomanager")
     if not ok_bim or not BookInfoManager then return false end
+    local canon = Store.normalizePath(filepath) or filepath
     local ok = pcall(function()
-        BookInfoManager:extractBookInfo(filepath, COVER_SPECS)
+        BookInfoManager:extractBookInfo(canon, COVER_SPECS)
     end)
     _meta_cache[filepath] = nil
     return ok
