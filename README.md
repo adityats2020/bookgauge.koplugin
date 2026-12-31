@@ -117,6 +117,11 @@ Tap **Tools → Book Mood Browser → Configure API Keys → Detected Credential
 2. In KOReader, open **Top Menu → Tools → Book Mood Browser → Configure API Keys → Set AI Provider & Key**, enter your provider (`gemini`, `openai`, or `claude`) and key, and leave **Model (optional)** blank to use the provider default (`gemini-4-hydrogen`, `gpt-5.4-nano`, or `claude-haiku-5-5`, with automatic fallback if a model ID is retired).
 3. Tap **Detected Credentials Status** to confirm `Metadata Mode: AI-Enriched`, then run **Sync Metadata over Wi-Fi** *(caches `Genre`, `Sub-Genre`, `Effort to Read`, `Themes`, and spoiler-free `Mood` locally without modifying EPUB files)*.
 
+### Privacy & Token Storage
+* **Plain-text local storage (KOReader standard):** Like built-in and community KOReader plugins (`cloudstorage`, `wallabag`, `assistant`, `hardcoverapp`), API keys entered in-app are saved locally in `koreader/settings/bookgauge.lua` (e-readers do not provide an OS keychain to LuaJIT).
+* **Transport & logging safety:** All external requests use verified TLS (`https`), only book **title & author** are sent (never your EPUB files), keys are never written to `crash.log` or shown in error dialogs, and external `api_keys.lua` files are loaded in a sandboxed Lua environment that rejects bytecode.
+* **Best practice:** Use a dedicated, spend-capped API key (e.g., $5/month limit) for cloud AI providers, or run **Ollama** locally with zero API key needed.
+
 ---
 
 ## Architecture & Docs
