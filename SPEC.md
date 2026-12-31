@@ -2,7 +2,11 @@
 
 ## 1. Goals & Non-Goals
 * **Goal:** Provide a fast, borderless e-ink library browser for KOReader with cached offline browsing that helps readers pick their next book using structured **Pace**, **Effort to Read (`1/5–5/5` + reason)**, **Themes**, and **spoiler-free Mood**.
-* **Non-Goal:** Replacing KOReader's reader engine, file management operations (rename/delete), or forcing users to fork SimpleUI or Bookshelf.
+* **Non-Goals:**
+  * Replacing KOReader's reader engine, file management operations (rename/delete), or full home-screen UIs like **SimpleUI** or **Bookshelf**.
+  * Replicating 2-way reading tracker sync (Goodreads / StoryGraph / Hardcover progress sync — leave to dedicated plugins like `ShelfSync`).
+  * Replicating reading statistics dashboards (streaks, daily charts — leave to KOReader's built-in Statistics / SimpleUI).
+  * OPDS cloud browsing, fanfiction (AO3) downloading, or manga/comic readers.
 
 ## 2. Module Architecture
 
@@ -45,4 +49,8 @@ Stored directly inside each EPUB's OPF `<metadata>` so KOReader caches everythin
 ## 6. Compatibility & Verification
 * **Verified UIs:** SimpleUI (`simpleui.koplugin`), Bookshelf (`AndyHazz/bookshelf.koplugin`), and Native KOReader.
 * **Shared Collections:** Reads and writes KOReader's `ReadCollection` (`settings/collection.lua`) so collections created or edited in BookGauge stay synchronized with SimpleUI and Bookshelf.
-* **Verification:** Tested on physical e-ink hardware (Nook GlowLight / Android KOReader) across Tier 1–3 rendering, Native KOReader settings, Bookshelf coexistence, clean `.zip` release installs, and Collections management.
+* **Verification:** Tested on physical e-ink hardware (Nook GlowLight / Android KOReader) across responsive screen profiles, Native KOReader settings, Bookshelf coexistence, clean `.zip` release installs, and Collections management.
+
+## 7. Future Roadmap & TODOs
+- [ ] **Better Collections Integration (Later):** Deeper integration with native KOReader / SimpleUI / Bookshelf collections (`ReadCollection`) — e.g., 1-tap export of BookGauge Genres or Series into native collections, filtering by collection inside Mood Picker, and smoother bulk collection management.
+- [ ] **Large-Library Scale & Stress Testing (1,000+ Books):** Benchmark and optimize scanning, indexing, and grouping for 1,000–5,000+ books (e.g., querying `bookinfo_cache.sqlite3` directly via SQL instead of per-file `lfs` + Lua loops, plus an automated synthetic 1,000-book stress test suite).
