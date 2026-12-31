@@ -170,11 +170,22 @@ local function httpRequestOnce(url, method, headers, body, secrets)
 end
 
 local function nonBlockingWait(wait_s)
+    local dur = tonumber(wait_s) or 0
+    if dur <= 0 then return end
+    -- Inside KOReader's Trapper:wrap coroutine, calling raw coroutine.yield()
+    -- breaks Trapper's resume protocol and can leave the progress dialog stuck
+    -- forever on transient 429/503 retries. Use a bounded sleep when wrapped.
+    local in_trapper = false
+    local ok_t, Trapper = pcall(require, "ui/trapper")
+    if ok_t and Trapper and type(Trapper.isWrapped) == "function" then
+        local ok_w, wrapped = pcall(Trapper.isWrapped, Trapper)
+        in_trapper = ok_w and wrapped == true
+    end
     local co, is_main = coroutine.running()
-    if co and not is_main then
+    if co and not is_main and not in_trapper then
         local ok_ui, UIManager = pcall(require, "ui/uimanager")
         if ok_ui and UIManager and type(UIManager.scheduleIn) == "function" then
-            UIManager:scheduleIn(wait_s, function()
+            UIManager:scheduleIn(dur, function()
                 if coroutine.status(co) == "suspended" then
                     local ok, rerr = coroutine.resume(co)
                     if not ok then
@@ -190,15 +201,18 @@ local function nonBlockingWait(wait_s)
         end
     end
     if socket and type(socket.sleep) == "function" then
-        pcall(socket.sleep, wait_s)
+        pcall(socket.sleep, math.min(dur, 4))
     end
 end
 
-local function httpRequest(url, method, headers, body, secrets)
+local function httpRequest(url, method, headers, body, secrets, skip_retry_503)
     local resp, err = httpRequestOnce(url, method, headers, body, secrets)
     for attempt = 1, 2 do
         if resp or not isTransientHttpErr(err) then
             return resp, err
+        end
+        if skip_retry_503 and tostring(err or ""):lower():find("http 503", 1, true) ~= nil then
+            return nil, err
         end
         local is_rl = tostring(err or ""):lower():find("http 429", 1, true) ~= nil
         local wait_s = is_rl and (4 * attempt) or (2 * attempt)
@@ -462,6 +476,7 @@ local function isModelNotFoundErr(err)
     if not err then return false end
     local s = tostring(err):lower()
     if s:find("http 404", 1, true) then return true end
+    if s:find("http 503", 1, true) or s:find("unavailable", 1, true) or s:find("overloaded", 1, true) then return true end
     if s:find("http 400", 1, true) and (s:find("model", 1, true) and (s:find("not found", 1, true) or s:find("does not exist", 1, true) or s:find("unknown", 1, true) or s:find("deprecated", 1, true))) then
         return true
     end
@@ -559,12 +574,12 @@ local function callAIProvider(prompt, ai_cfg, max_tokens)
         if cfg_model and not cfg_model:match("^[%w%.%-_]+$") then
             return nil, "Invalid Gemini model name", prov
         end
-        local models_to_try = cfg_model and { cfg_model } or { "gemini-4-hydrogen", "gemini-flash-lite-latest", "gemini-3.5-flash-lite" }
+        local models_to_try = cfg_model and { cfg_model } or { "gemini-flash-lite-latest", "gemini-4-hydrogen", "gemini-3.5-flash-lite" }
         local payload = json.encode({
             contents = { { parts = { { text = prompt } } } },
             generationConfig = { responseMimeType = "application/json" },
         })
-        for _, model in ipairs(models_to_try) do
+        for idx, model in ipairs(models_to_try) do
             local url = "https://generativelanguage.googleapis.com/v1beta/models/"
                 .. urlEncode(model) .. ":generateContent"
             local body
@@ -576,7 +591,8 @@ local function callAIProvider(prompt, ai_cfg, max_tokens)
                     ["x-goog-api-key"] = clean_key,
                 },
                 payload,
-                { clean_key }
+                { clean_key },
+                idx < #models_to_try
             )
             if body then
                 local ok, parsed = pcall(json.decode, body)

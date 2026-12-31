@@ -531,6 +531,57 @@ local function makeFilterAction(on_toggle)
     }
 end
 
+-- Live background-sync state shared between BookGauge and open UI screens so users
+-- can see non-intrusive progress (e.g. "Sync 48/1000") and tap to view status / pause.
+local _bg_sync_state = {
+    active = false,
+    cancel_requested = false,
+    done = 0,
+    total = 0,
+    updated = 0,
+    failed = 0,
+    paused_for_reader = false,
+    last_err = nil,
+    provider_label = nil,
+}
+local _active_sync_pill_host = nil
+
+local function getSyncPillLabel(unsynced_count)
+    if _bg_sync_state.active then
+        if _bg_sync_state.paused_for_reader then
+            return _("Sync Paused")
+        end
+        return string.format(_("Sync %d/%d"), _bg_sync_state.done or 0, _bg_sync_state.total or 0)
+    end
+    if unsynced_count and unsynced_count > 0 then
+        return string.format(_("Sync (%d)"), unsynced_count)
+    end
+    return nil
+end
+
+local function notifySyncProgressUI(completed)
+    local host = _active_sync_pill_host
+    if not host or not host.screen then return end
+    if completed and host.on_refresh and not host.screen._closed then
+        local refresh_fn = host.on_refresh
+        local scr = host.screen
+        pcall(UIManager.scheduleIn, UIManager, 0.25, function()
+            if scr and not scr._closed then
+                pcall(UIManager.close, UIManager, scr)
+                pcall(refresh_fn)
+            end
+        end)
+        return
+    end
+    if host.btn and type(host.btn.setText) == "function" then
+        local lbl = _bg_sync_state.active and getSyncPillLabel(0) or _("Synced ✓")
+        local cur_sz = type(host.btn.getSize) == "function" and host.btn:getSize() or nil
+        local w = host.btn.width or (cur_sz and cur_sz.w) or nil
+        pcall(host.btn.setText, host.btn, lbl, w)
+        pcall(UIManager.setDirty, UIManager, host.screen, "ui")
+    end
+end
+
 -- Universal responsive auto-fitting footer shared across GenreGridScreen, BookCardsScreen,
 -- and AuthorsDirectoryScreen. Guarantees footer:getSize().w <= content_w by measuring
 -- actual button widths and moving lower-priority actions into a compact "⋯" popup menu.
@@ -768,6 +819,9 @@ end
 
 function BookCardsScreen:onCloseWidget()
     self._closed = true
+    if _active_sync_pill_host and _active_sync_pill_host.screen == self then
+        _active_sync_pill_host = nil
+    end
     if self[1] then
         self[1]:free()
         self[1] = nil
@@ -1649,8 +1703,7 @@ function BookCardsScreen:buildUI()
     end
     local tier = self.tier or resolveActiveTier(Store.getBooksRoot())
     local sw, sh = Screen:getWidth(), Screen:getHeight()
-    local show_basic_banner = (not Store.isHideBanner())
-        and ((tier == "tier1") or (not Store.discoverHardcoverToken() and not Store.discoverAIKey()))
+    local show_basic_banner = (not Store.isHideBanner()) and (tier == "tier1")
     local lay = computeResponsiveLayout(sw, sh, {
         kind = "cards",
         has_header = true,
@@ -1762,13 +1815,17 @@ function BookCardsScreen:buildUI()
             callback = function() self:saveAsCollection() end,
         })
     end
-    if self.unsynced_count and self.unsynced_count > 0 and self.on_sync then
-        local sync_lbl = string.format(_("Sync (%d)"), self.unsynced_count)
+    if (_bg_sync_state.active or (self.unsynced_count and self.unsynced_count > 0)) and self.on_sync then
+        local sync_lbl = getSyncPillLabel(self.unsynced_count)
+        local sync_cb = function() self.on_sync() end
+        local sync_btn = makeFooterPill(sync_lbl, _bg_sync_state.active, sync_cb)
+        _active_sync_pill_host = { btn = sync_btn, screen = self, on_refresh = self.on_refresh }
         table.insert(footer_actions, {
             id = "sync",
             label = sync_lbl,
             menu_text = sync_lbl,
-            callback = function() self.on_sync() end,
+            widget = sync_btn,
+            callback = sync_cb,
         })
     end
     local dbg_btn = buildDebugBadge(tier, function()
@@ -1866,6 +1923,9 @@ function GenreGridScreen:init()
 end
 
 function GenreGridScreen:onCloseWidget()
+    if _active_sync_pill_host and _active_sync_pill_host.screen == self then
+        _active_sync_pill_host = nil
+    end
     if self[1] then
         self[1]:free()
         self[1] = nil
@@ -2130,13 +2190,17 @@ function GenreGridScreen:buildUI()
             end,
         },
     }
-    if self.unsynced_count and self.unsynced_count > 0 and self.on_sync then
-        local sync_lbl = string.format(_("Sync (%d)"), self.unsynced_count)
+    if (_bg_sync_state.active or (self.unsynced_count and self.unsynced_count > 0)) and self.on_sync then
+        local sync_lbl = getSyncPillLabel(self.unsynced_count)
+        local sync_cb = function() self.on_sync() end
+        local sync_btn = makeFooterPill(sync_lbl, _bg_sync_state.active, sync_cb)
+        _active_sync_pill_host = { btn = sync_btn, screen = self, on_refresh = self.on_refresh }
         table.insert(footer_actions, {
             id = "sync",
             label = sync_lbl,
             menu_text = sync_lbl,
-            callback = function() self.on_sync() end,
+            widget = sync_btn,
+            callback = sync_cb,
         })
     end
     table.insert(footer_actions, {
@@ -2976,43 +3040,265 @@ function BookGauge:getPendingSyncBooks(root, force_rescan)
     return ordered, skipped
 end
 
-function BookGauge:startPassiveSync(pending)
+function BookGauge:getBackgroundSyncState()
+    return _bg_sync_state
+end
+
+function BookGauge:showBackgroundSyncStatus(on_refresh)
+    local st = _bg_sync_state
+    local pct = (st.total and st.total > 0) and math.floor(((st.done or 0) * 100) / st.total) or 0
+    local status_str = st.paused_for_reader
+        and _("Paused while reading (auto-resumes when done)")
+        or (st.active and _("Running in background") or _("Idle"))
+    local lines = {
+        string.format(_("Background Sync: %d / %d (%d%%)"), st.done or 0, st.total or 0, pct),
+        string.format(_("Source: %s"), st.provider_label or _("Open Library")),
+        string.format(_("Updated: %d · Failed: %d"), st.updated or 0, st.failed or 0),
+        string.format(_("Status: %s"), status_str),
+    }
+    if st.last_err and st.last_err ~= "" then
+        table.insert(lines, string.format(_("Last error: %s"), tostring(st.last_err):sub(1, 120)))
+    end
+    local dlg
+    local btns = {}
+    if on_refresh then
+        table.insert(btns, {
+            {
+                text = _("Refresh View Now"),
+                callback = function()
+                    UIManager:close(dlg)
+                    Meta.invalidateCache()
+                    on_refresh()
+                end,
+            },
+        })
+    end
+    local row2 = {}
+    if st.active then
+        table.insert(row2, {
+            text = _("Pause Sync"),
+            callback = function()
+                st.cancel_requested = true
+                UIManager:close(dlg)
+                UIManager:show(InfoMessage:new{
+                    text = _("Pausing background sync — progress is saved."),
+                    timeout = 2,
+                })
+            end,
+        })
+    end
+    table.insert(row2, {
+        text = _("Close"),
+        callback = function() UIManager:close(dlg) end,
+    })
+    table.insert(btns, row2)
+    dlg = ButtonDialog:new{
+        title = table.concat(lines, "\n"),
+        buttons = btns,
+    }
+    UIManager:show(dlg)
+end
+
+function BookGauge:openSyncActionOrStatus(on_refresh)
+    if _bg_sync_state.active then
+        self:showBackgroundSyncStatus(on_refresh)
+        return
+    end
+    local ok_p, pending = pcall(self.getPendingSyncBooks, self, Store.getBooksRoot())
+    if ok_p and type(pending) == "table" and #pending > 10 then
+        local dlg
+        dlg = ButtonDialog:new{
+            title = string.format(_("%d book(s) ready to sync.\n\nSync in the background so you can keep browsing?"), #pending),
+            buttons = {
+                {
+                    {
+                        text = _("Sync in Background"),
+                        callback = function()
+                            UIManager:close(dlg)
+                            UIManager:show(InfoMessage:new{
+                                text = string.format(_("Syncing %d books in the background — watch the footer for progress."), #pending),
+                                timeout = 3,
+                            })
+                            self:startPassiveSync(pending, { max_books = #pending, notify_done = true })
+                        end,
+                    },
+                },
+                {
+                    {
+                        text = _("Sync Now"),
+                        callback = function()
+                            UIManager:close(dlg)
+                            self:syncMetadataOverWifi()
+                        end,
+                    },
+                    {
+                        text = _("Cancel"),
+                        callback = function() UIManager:close(dlg) end,
+                    },
+                },
+            },
+        }
+        UIManager:show(dlg)
+        return
+    end
+    self:syncMetadataOverWifi()
+end
+
+function BookGauge:startPassiveSync(pending, opts)
     if self._sync_running or not pending or #pending == 0 then return end
+    opts = opts or {}
     self._sync_running = true
+    local ai_cfg = Store.discoverAIKey()
+    local hc_tok = (ai_cfg == nil) and Store.discoverHardcoverToken() or nil
+    local max_books = tonumber(opts.max_books) or (ai_cfg and 16 or (hc_tok and 12 or 6))
+    local notify_done = opts.notify_done == true
+    local total = math.min(#pending, max_books)
     local idx = 1
-    local failed_run = 0
+    local updated, failed, failed_run = 0, 0, 0
     local MAX_FAILED_RUN = 3
-    local MAX_PASSIVE_BATCH = 3
+    local AI_BATCH_SIZE = 8
+    local HC_BATCH_SIZE = 6
+    local pace_delay = tonumber(opts.pace_delay) or (ai_cfg and 1.2 or (hc_tok and 1.0 or 1.2))
+    local reader_poll_delay = tonumber(opts.reader_poll_delay) or 10.0
+
+    local prov_label = ai_cfg and ("AI (" .. tostring(ai_cfg.provider or "ai") .. ")")
+        or (hc_tok and "Hardcover" or "Open Library")
+    _bg_sync_state.active = true
+    _bg_sync_state.cancel_requested = false
+    _bg_sync_state.done = 0
+    _bg_sync_state.total = total
+    _bg_sync_state.updated = 0
+    _bg_sync_state.failed = 0
+    _bg_sync_state.paused_for_reader = false
+    _bg_sync_state.last_err = nil
+    _bg_sync_state.provider_label = prov_label
+    notifySyncProgressUI()
+
+    local function resolveBookTitleAuthor(b)
+        local m = Meta.parseBookMeta(b.path, false)
+        if (not m or not m.title or m.title == "") then
+            local ok_bi, BookInfoManager = pcall(require, "bookinfomanager")
+            if ok_bi and BookInfoManager and type(BookInfoManager.extractBookInfo) == "function" then
+                pcall(BookInfoManager.extractBookInfo, BookInfoManager, b.path)
+                Meta.invalidateCache()
+                m = Meta.parseBookMeta(b.path, false)
+            end
+        end
+        local title = (m and m.title and m.title ~= "") and m.title
+            or b.name:gsub("%.[^%.]+$", ""):gsub("_+", " "):match("^%s*(.-)%s*$")
+        return title, (m and m.authors or nil)
+    end
+
+    local function finish(paused_reason)
+        self._sync_running = false
+        _bg_sync_state.active = false
+        _bg_sync_state.paused_for_reader = false
+        pcall(Store.flushCache)
+        Meta.invalidateCache()
+        notifySyncProgressUI(updated > 0)
+        if notify_done and (updated > 0 or paused_reason) then
+            local msg = paused_reason
+                and string.format(_("Background sync paused (%d/%d updated — %s)."), updated, total, paused_reason)
+                or string.format(_("Background metadata sync complete (%d updated, %d skipped/failed)."), updated, failed)
+            UIManager:show(InfoMessage:new{ text = msg, timeout = 3 })
+        end
+    end
 
     local function step()
-        if idx > #pending or idx > MAX_PASSIVE_BATCH or failed_run >= MAX_FAILED_RUN then
-            self._sync_running = false
-            Meta.invalidateCache()
+        if _bg_sync_state.cancel_requested then
+            finish(_("paused by user"))
             return
+        end
+        if idx > total or failed_run >= MAX_FAILED_RUN then
+            finish(failed_run >= MAX_FAILED_RUN and _("too many errors") or nil)
+            return
+        end
+        -- Pause politely if the user opened a book to read so page turns stay instant
+        local ok_rui, ReaderUI = pcall(require, "apps/reader/readerui")
+        if ok_rui and ReaderUI and ReaderUI.instance then
+            if not _bg_sync_state.paused_for_reader then
+                _bg_sync_state.paused_for_reader = true
+                notifySyncProgressUI()
+            end
+            self:_scheduleIn(reader_poll_delay, step)
+            return
+        elseif _bg_sync_state.paused_for_reader then
+            _bg_sync_state.paused_for_reader = false
+            notifySyncProgressUI()
         end
         local ok_nm, NetworkMgr = pcall(require, "ui/network/manager")
         if ok_nm and NetworkMgr and type(NetworkMgr.isOnline) == "function" then
             local ok_o, is_on = pcall(NetworkMgr.isOnline, NetworkMgr)
             if not (ok_o and is_on) then
-                self._sync_running = false
+                finish(_("Wi-Fi offline"))
                 return
             end
         end
-        local b = pending[idx]
-        idx = idx + 1
-        local ok_step, res = pcall(function()
-            local m = Meta.parseBookMeta(b.path, false)
-            local title = m.title or b.name:gsub("%.[^%.]+$", "")
-            return Enrich.enrichBook(b.path, title, m.authors)
-        end)
-        if ok_step and res then
-            failed_run = 0
+
+        if ai_cfg and (total - idx + 1) >= 2 then
+            local j = math.min(total, idx + AI_BATCH_SIZE - 1)
+            local batch_items = {}
+            for k = idx, j do
+                local b = pending[k]
+                local title, authors = resolveBookTitleAuthor(b)
+                table.insert(batch_items, { path = b.path, title = title, author = authors })
+            end
+            idx = j + 1
+            local ok_b, b_upd, b_fail, b_err = pcall(Enrich.enrichBatchAI, batch_items, ai_cfg)
+            if ok_b and (tonumber(b_upd) or 0) > 0 then
+                updated = updated + (tonumber(b_upd) or 0)
+                failed = failed + (tonumber(b_fail) or 0)
+                failed_run = 0
+                if b_err then _bg_sync_state.last_err = b_err end
+            else
+                failed = failed + #batch_items
+                failed_run = failed_run + 1
+                _bg_sync_state.last_err = ok_b and b_err or tostring(b_upd)
+            end
+        elseif hc_tok and (total - idx + 1) >= 2 then
+            local j = math.min(total, idx + HC_BATCH_SIZE - 1)
+            local batch_items = {}
+            for k = idx, j do
+                local b = pending[k]
+                local title, authors = resolveBookTitleAuthor(b)
+                table.insert(batch_items, { path = b.path, title = title, author = authors })
+            end
+            idx = j + 1
+            local ok_b, b_upd, b_fail, b_err = pcall(Enrich.enrichBatchHardcover, batch_items, hc_tok)
+            if ok_b and (tonumber(b_upd) or 0) > 0 then
+                updated = updated + (tonumber(b_upd) or 0)
+                failed = failed + (tonumber(b_fail) or 0)
+                failed_run = 0
+                if b_err then _bg_sync_state.last_err = b_err end
+            else
+                failed = failed + #batch_items
+                failed_run = failed_run + 1
+                _bg_sync_state.last_err = ok_b and b_err or tostring(b_upd)
+            end
         else
-            failed_run = failed_run + 1
+            local b = pending[idx]
+            idx = idx + 1
+            local ok_step, res, err = pcall(function()
+                local title, authors = resolveBookTitleAuthor(b)
+                return Enrich.enrichBook(b.path, title, authors, true)
+            end)
+            if ok_step and res then
+                updated = updated + 1
+                failed_run = 0
+            else
+                failed = failed + 1
+                failed_run = failed_run + 1
+                _bg_sync_state.last_err = ok_step and err or tostring(res)
+            end
+            pcall(Store.flushCache)
         end
-        self:_scheduleIn(0.6, step)
+        _bg_sync_state.done = math.min(total, idx - 1)
+        _bg_sync_state.updated = updated
+        _bg_sync_state.failed = failed
+        notifySyncProgressUI()
+        self:_scheduleIn(pace_delay, step)
     end
-    self:_scheduleIn(0.6, step)
+    self:_scheduleIn(opts.initial_delay or 0.6, step)
 end
 
 function BookGauge:checkUnsyncedOnOpen(root, pending)
@@ -3036,21 +3322,59 @@ function BookGauge:checkUnsyncedOnOpen(root, pending)
         self:_scheduleIn(0.2, function()
             local prompt_text = (getTargetSyncTier() == "tier1")
                 and string.format(
-                    _("%d book(s) don't have synced Genre & Length metadata yet.\n\n%s%s\n(Add a Hardcover or AI key in Configure Tokens for Mood, Pace & Series.)"),
+                    _("%d book(s) don't have synced Genre & Length metadata yet.\n\n%s%s\n(Add a Hardcover or AI key in Configure API Keys for Mood, Pace & Series.)"),
                     #pending, action_prompt, large_note
                 )
                 or string.format(
                     _("%d book(s) don't have synced Genre, Mood & Pace metadata yet.\n\n%s%s"),
                     #pending, action_prompt, large_note
                 )
-            UIManager:show(ConfirmBox:new{
-                text = prompt_text,
-                cancel_text = _("Not Now"),
-                ok_text = ok_label,
-                ok_callback = function()
-                    self:syncMetadataOverWifi()
-                end,
-            })
+            if #pending > 10 and is_online then
+                local dlg
+                dlg = ButtonDialog:new{
+                    title = prompt_text,
+                    buttons = {
+                        {
+                            {
+                                text = _("Sync in Background"),
+                                callback = function()
+                                    UIManager:close(dlg)
+                                    UIManager:show(InfoMessage:new{
+                                        text = string.format(_("Syncing %d books in the background — you can keep browsing."), #pending),
+                                        timeout = 3,
+                                    })
+                                    self:startPassiveSync(pending, { max_books = #pending, notify_done = true })
+                                end,
+                            },
+                        },
+                        {
+                            {
+                                text = ok_label,
+                                callback = function()
+                                    UIManager:close(dlg)
+                                    self:syncMetadataOverWifi()
+                                end,
+                            },
+                            {
+                                text = _("Not Now"),
+                                callback = function()
+                                    UIManager:close(dlg)
+                                end,
+                            },
+                        },
+                    },
+                }
+                UIManager:show(dlg)
+            else
+                UIManager:show(ConfirmBox:new{
+                    text = prompt_text,
+                    cancel_text = _("Not Now"),
+                    ok_text = ok_label,
+                    ok_callback = function()
+                        self:syncMetadataOverWifi()
+                    end,
+                })
+            end
         end)
     end
 end
@@ -3106,7 +3430,7 @@ function BookGauge:syncMetadataOverWifi()
             self._sync_running = false
             local wifi_off_note = restoreWifiIfNeeded() and _("\nWi-Fi turned back off.") or ""
             local tier_note = (getTargetSyncTier() == "tier1")
-                and _("\n\nNote: Using basic Open Library metadata (no Hardcover or AI token configured). Add a token in Configure Tokens for Pace, Effort, Mood & Series.")
+                and _("\n\nNote: Using basic Open Library metadata (no Hardcover or AI token configured). Add a token in Configure API Keys for Pace, Effort, Mood & Series.")
                 or ""
             UIManager:show(InfoMessage:new{
                 text = string.format(_("All %d books are already synced.%s%s"), skipped, wifi_off_note, tier_note),
@@ -3278,6 +3602,9 @@ function BookGauge:syncMetadataOverWifi()
                             failed = failed + 1
                             failed_run = failed_run + 1
                             last_err = err
+                            if err == "No Open Library match" or err == "No Hardcover match" then
+                                unsaved_count = unsaved_count + 1
+                            end
                             if failed_run >= MAX_FAILED_RUN then
                                 stopped_early = true
                                 break
@@ -3312,6 +3639,9 @@ function BookGauge:syncMetadataOverWifi()
             pcall(UIManager.allowStandby, UIManager)
             self._sync_running = false
             Meta.invalidateCache()
+            if updated > 0 then
+                notifySyncProgressUI(true)
+            end
 
             if not ok_run then
                 logError("BookGauge sync error:", err_run)
@@ -3329,7 +3659,7 @@ function BookGauge:syncMetadataOverWifi()
             end
 
             local tier_note = (getTargetSyncTier() == "tier1")
-                and _("\n\nNote: Synced with basic Open Library metadata (no Hardcover or AI token configured). Add a token in Configure Tokens for Pace, Effort, Mood & Series.")
+                and _("\n\nNote: Synced with basic Open Library metadata (no Hardcover or AI token configured). Add a token in Configure API Keys for Pace, Effort, Mood & Series.")
                 or ""
             local msg = string.format(
                 "%s\n\nUpdated: %d\nAlready cached: %d\nFailed: %d%s%s%s",
@@ -3631,8 +3961,19 @@ function BookGauge:addToMainMenu(menu_items)
             end,
         },
         {
-            text = _("Sync Metadata over Wi-Fi"),
-            callback = function() self:syncMetadataOverWifi() end,
+            text_func = function()
+                if _bg_sync_state.active then
+                    return string.format(_("Sync Status (%d/%d)"), _bg_sync_state.done or 0, _bg_sync_state.total or 0)
+                end
+                return _("Sync Metadata over Wi-Fi")
+            end,
+            callback = function()
+                if _bg_sync_state.active then
+                    self:showBackgroundSyncStatus()
+                else
+                    self:syncMetadataOverWifi()
+                end
+            end,
         },
         {
             text = _("Auto-Sync New Books (When Online)"),
@@ -4208,7 +4549,9 @@ function BookGauge:showMode(mode_id, skip_index_prompt)
                 tier = tier,
                 active_mode = "genres",
                 unsynced_count = #pending_sync,
-                on_sync = function() self:syncMetadataOverWifi() end,
+                on_sync = function()
+                    self:openSyncActionOrStatus(function() self:showMode("genres") end)
+                end,
                 on_switch_mode = switch_cb,
                 on_tier_changed = tier_cb,
                 on_refresh = function() self:showMode("genres") end,
